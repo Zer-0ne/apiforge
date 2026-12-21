@@ -1,0 +1,4757 @@
+//! Modal dialogs: save-as, collection/folder editing, settings, runner, mock, monitors,
+//! import/export, code snippets, docs, examples, cookies.
+
+use crate::app::*;
+use crate::theme::*;
+use crate::widgets::*;
+use apiforge::auth;
+use apiforge::codegen::{self, SnippetLang};
+use apiforge::graphql;
+use apiforge::import_export;
+use apiforge::mock::MockServer;
+use apiforge::model::*;
+use apiforge::proxy::ProxyEntry;
+use apiforge::runner::{self, RunnerConfig};
+use eframe::egui::{
+    self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Layout, Margin, RichText,
+    ScrollArea, Sense, Stroke, Ui,
+};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::Arc;
+use std::time::Duration;
+
+fn modal_window<R>(
+    ctx: &egui::Context,
+    title: &str,
+    width: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> (R, bool) {
+    let screen = ctx.content_rect();
+    // Backdrop sits in the Middle layer so it dims the main window without ever
+    // being painted over the Foreground modal itself.
+    ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Middle,
+        egui::Id::unique("af-modal-backdrop"),
+    ))
+    .rect_filled(screen, 0.0, Color32::from_black_alpha(150));
+    let mut close_clicked = false;
+    let mut out: Option<R> = None;
+    let resp = egui::Area::new(egui::Id::unique("af-modal"))
+        .order(egui::Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(BG_CARD)
+                .stroke(Stroke::new(1.0, BORDER_STRONG))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(Margin::same(18))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(title)
+                                .font(FontId::new(15.5, semibold_family()))
+                                .color(TEXT),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if icon_button(ui, "×", "Close (Esc)").clicked() {
+                                close_clicked = true;
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    out = Some(add(ui));
+                });
+        });
+    let mut closed = close_clicked;
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        closed = true;
+    }
+    // Close on a fresh press outside the window. Using `primary_pressed` (not
+    // `primary_clicked`) avoids closing on the very click that opened the modal,
+    // because that click's release lands on the same frame the modal first appears.
+    if ctx.input(|i| i.pointer.primary_pressed()) {
+        if let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) {
+            if !resp.response.rect.contains(pos) {
+                closed = true;
+            }
+        }
+    }
+    (out.unwrap(), closed)
+}
+
+fn row_label(ui: &mut Ui, text: &str) {
+    ui.label(
+        RichText::new(text)
+            .font(FontId::new(10.5, semibold_family()))
+            .color(TEXT_FAINT),
+    );
+}
+
+impl ApiForge {
+    pub(crate) fn show_modal(&mut self, ctx: &egui::Context) {
+        let Some(modal) = self.modal.take() else {
+            return;
+        };
+        match modal {
+            Modal::SaveAs {
+                tab_idx,
+                mut name,
+                mut collection_id,
+                mut new_collection,
+            } => {
+                let cols: Vec<(String, String)> = self
+                    .store
+                    .collections
+                    .iter()
+                    .map(|c| (c.id.clone(), c.name.clone()))
+                    .collect();
+                let (res, closed) = modal_window(ctx, "Save request", 430.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "REQUEST NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(
+                        ui,
+                        &mut name,
+                        "Request name",
+                        false,
+                        Some(ui.available_width()),
+                    );
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(8.0);
+                    row_label(ui, "COLLECTION");
+                    ui.add_space(3.0);
+                    let sel_text = collection_id
+                        .as_ref()
+                        .and_then(|id| {
+                            cols.iter()
+                                .find(|(cid, _)| cid == id)
+                                .map(|(_, n)| n.clone())
+                        })
+                        .unwrap_or_else(|| "＋ New collection…".into());
+                    egui::ComboBox::from_id_salt("saveas-col")
+                        .selected_text(truncate_modal(&sel_text, 34))
+                        .width(394.0)
+                        .show_ui(ui, |ui| {
+                            for (cid, cname) in &cols {
+                                let selected = collection_id.as_deref() == Some(cid.as_str());
+                                if ui.selectable_label(selected, cname).clicked() {
+                                    collection_id = Some(cid.clone());
+                                }
+                            }
+                            if ui
+                                .selectable_label(collection_id.is_none(), "＋ New collection…")
+                                .clicked()
+                            {
+                                collection_id = None;
+                            }
+                        });
+                    if collection_id.is_none() {
+                        ui.add_space(6.0);
+                        row_label(ui, "NEW COLLECTION NAME");
+                        ui.add_space(3.0);
+                        text_input(
+                            ui,
+                            &mut new_collection,
+                            "My Collection",
+                            false,
+                            Some(ui.available_width()),
+                        );
+                    }
+                    ui.add_space(14.0);
+                    let can_save = !name.trim().is_empty()
+                        && (collection_id.is_some() || !new_collection.trim().is_empty());
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Save", can_save).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Saved requests can store response examples and inherit collection auth/scripts.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    self.finish_save_as(tab_idx, &name, collection_id, &new_collection);
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::SaveAs {
+                        tab_idx,
+                        name,
+                        collection_id,
+                        new_collection,
+                    });
+                }
+            }
+            Modal::NewCollection { mut name } => {
+                let (res, closed) = modal_window(ctx, "New collection", 390.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(ui, &mut name, "My API", false, Some(ui.available_width()));
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    let col = Collection::new(name.trim());
+                    let cid = col.id.clone();
+                    self.store.collections.push(col);
+                    self.vars_collection = Some(cid);
+                    self.touch();
+                    self.toast("Collection created", ToastKind::Ok);
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::NewCollection { name });
+                }
+            }
+            Modal::NewFolder {
+                collection_id,
+                parent_folder,
+                mut name,
+            } => {
+                let col_name = self
+                    .store
+                    .find_collection(&collection_id)
+                    .map(|c| c.name.clone())
+                    .unwrap_or_default();
+                let (res, closed) = modal_window(ctx, "New folder", 390.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    ui.label(
+                        RichText::new(format!("In collection: {col_name}"))
+                            .size(11.5)
+                            .color(TEXT_FAINT),
+                    );
+                    ui.add_space(8.0);
+                    row_label(ui, "FOLDER NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(ui, &mut name, "Users", false, Some(ui.available_width()));
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    if let Some(col) = self.store.find_collection_mut(&collection_id) {
+                        let folder = Folder::new(name.trim());
+                        match &parent_folder {
+                            Some(pid) => {
+                                if let Some(p) = col.find_folder_mut(pid) {
+                                    p.items.push(Node::Folder(folder));
+                                }
+                            }
+                            None => col.items.push(Node::Folder(folder)),
+                        }
+                    }
+                    self.touch();
+                    self.toast("Folder created", ToastKind::Ok);
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::NewFolder {
+                        collection_id,
+                        parent_folder,
+                        name,
+                    });
+                }
+            }
+            Modal::NewEnvironment { mut name } => {
+                let (res, closed) = modal_window(ctx, "New environment", 390.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(ui, &mut name, "Staging", false, Some(ui.available_width()));
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    let ename = name.trim().to_string();
+                    let env = Environment::new(&ename);
+                    self.store.environments.push(env);
+                    self.store.active_env = Some(ename);
+                    self.touch();
+                    self.toast("Environment created and selected", ToastKind::Ok);
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::NewEnvironment { name });
+                }
+            }
+            Modal::RenameEnvironment { id, mut name } => {
+                let old = self
+                    .store
+                    .environments
+                    .iter()
+                    .find(|e| e.id == id)
+                    .map(|e| e.name.clone())
+                    .unwrap_or_default();
+                let (res, closed) = modal_window(ctx, "Rename environment", 390.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(ui, &mut name, "Staging", false, Some(ui.available_width()));
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Rename", !name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    let new_name = name.trim().to_string();
+                    if let Some(env) = self.store.environments.iter_mut().find(|e| e.id == id) {
+                        env.name = new_name.clone();
+                    }
+                    if self.store.active_env.as_deref() == Some(old.as_str()) {
+                        self.store.active_env = Some(new_name);
+                    }
+                    self.touch();
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::RenameEnvironment { id, name });
+                }
+            }
+            Modal::RenameNode {
+                collection_id,
+                node_id,
+                mut name,
+            } => {
+                let (res, closed) = modal_window(ctx, "Rename request", 390.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(
+                        ui,
+                        &mut name,
+                        "Request name",
+                        false,
+                        Some(ui.available_width()),
+                    );
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Rename", !name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    let nm = name.trim().to_string();
+                    if let Some(req) = self.store.find_request_mut(&collection_id, &node_id) {
+                        req.spec.name = nm.clone();
+                    }
+                    for t in &mut self.tabs {
+                        if t.linked
+                            .as_ref()
+                            .map(|(c, r)| c == &collection_id && r == &node_id)
+                            .unwrap_or(false)
+                        {
+                            t.spec.name = nm.clone();
+                            t.title = nm.clone();
+                            if let Some(saved) = &mut t.saved_spec {
+                                saved.name = nm.clone();
+                            }
+                        }
+                    }
+                    self.touch();
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::RenameNode {
+                        collection_id,
+                        node_id,
+                        name,
+                    });
+                }
+            }
+            Modal::EditNode(mut m) => {
+                let bag = self.store.var_bag_for(Some(&m.collection_id));
+                let settings = self.store.settings.clone();
+                let is_folder = m.folder_id.is_some();
+                let title = if is_folder {
+                    "Edit folder"
+                } else {
+                    "Edit collection"
+                };
+                let (res, closed) = modal_window(ctx, title, 560.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    ScrollArea::vertical().id_salt("edit-node-scroll").max_height(520.0).auto_shrink([false, true]).show(ui, |ui| {
+                        row_label(ui, "NAME");
+                        ui.add_space(3.0);
+                        text_input(ui, &mut m.name, "Name", false, Some(ui.available_width()));
+                        ui.add_space(8.0);
+                        row_label(ui, "DESCRIPTION");
+                        ui.add_space(3.0);
+                        code_editor(ui, &mut m.description, "What is this about? Markdown supported (used in docs).", 3);
+                        ui.add_space(10.0);
+                        ui.label(RichText::new("AUTH (inherited by requests/folders that use 'Inherit')").font(FontId::new(10.5, semibold_family())).color(TEXT_FAINT));
+                        ui.add_space(4.0);
+                        auth_editor(ui, &mut m.auth, is_folder, &bag, &settings);
+                        ui.add_space(12.0);
+                        row_label(ui, "VARIABLES (available via {{name}} in this collection/folder)");
+                        ui.add_space(4.0);
+                        if m.variables.is_empty() {
+                            m.variables.push(Kv::blank());
+                        }
+                        kv_editor(ui, &mut m.variables, "name", "value", true);
+                        ui.add_space(12.0);
+                        row_label(ui, "PRE-REQUEST SCRIPT (runs before every request in this scope)");
+                        ui.add_space(4.0);
+                        code_editor(ui, &mut m.pre_request, "// e.g. pm.environment.set(\"ts\", Date.now());", 4);
+                        ui.add_space(10.0);
+                        row_label(ui, "POST-RESPONSE SCRIPT (runs after every response in this scope)");
+                        ui.add_space(4.0);
+                        code_editor(ui, &mut m.post_response, "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });", 4);
+                    });
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Save", !m.name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !m.name.trim().is_empty() {
+                    if let Some(col) = self.store.find_collection_mut(&m.collection_id) {
+                        match &m.folder_id {
+                            Some(fid) => {
+                                if let Some(f) = col.find_folder_mut(fid) {
+                                    f.name = m.name.clone();
+                                    f.description = m.description.clone();
+                                    f.auth = m.auth.clone();
+                                    f.scripts.pre_request = m.pre_request.clone();
+                                    f.scripts.post_response = m.post_response.clone();
+                                    f.variables = m.variables.clone();
+                                }
+                            }
+                            None => {
+                                col.name = m.name.clone();
+                                col.description = m.description.clone();
+                                col.auth = m.auth.clone();
+                                col.scripts.pre_request = m.pre_request.clone();
+                                col.scripts.post_response = m.post_response.clone();
+                                col.variables = m.variables.clone();
+                            }
+                        }
+                    }
+                    self.touch();
+                    self.toast("Saved", ToastKind::Ok);
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::EditNode(m));
+                }
+            }
+            Modal::Confirm {
+                title,
+                message,
+                action,
+            } => {
+                let danger = matches!(
+                    action,
+                    ConfirmAction::DeleteCollection(_)
+                        | ConfirmAction::DeleteFolder(..)
+                        | ConfirmAction::DeleteRequest(..)
+                        | ConfirmAction::DeleteEnvironment(_)
+                        | ConfirmAction::DeleteMonitor(_)
+                );
+                let (res, closed) = modal_window(ctx, &title, 430.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    ui.label(RichText::new(&message).size(12.5).color(TEXT_DIM));
+                    ui.add_space(16.0);
+                    ui.horizontal(|ui| {
+                        let label = if danger { "Delete" } else { "Confirm" };
+                        let btn = egui::Button::new(
+                            RichText::new(label)
+                                .font(FontId::new(12.5, semibold_family()))
+                                .color(Color32::WHITE),
+                        )
+                        .fill(if danger { ERR } else { ACCENT })
+                        .corner_radius(CornerRadius::same(8))
+                        .min_size(egui::vec2(86.0, 32.0));
+                        if ui.add_enabled(true, btn).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                if res.0 {
+                    self.apply_confirm(action);
+                }
+                let _ = (closed, res.1);
+            }
+            Modal::Settings => {
+                let mut s = self.store.settings.clone();
+                let (res, closed) = modal_window(ctx, "Settings", 480.0, |ui| {
+                    let mut changed = false;
+                    let mut cancel = false;
+                    ui.label(
+                        RichText::new(
+                            "Stored locally in ~/.apiforge/store.json (or APIFORGE_HOME).",
+                        )
+                        .size(11.5)
+                        .color(TEXT_FAINT),
+                    );
+                    ui.add_space(10.0);
+                    egui::Grid::new("settings-grid")
+                        .num_columns(2)
+                        .spacing([14.0, 10.0])
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Timeout (seconds)").color(TEXT_DIM));
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.timeout_secs)
+                                        .range(1..=600)
+                                        .speed(1.0),
+                                )
+                                .changed();
+                            ui.end_row();
+                            ui.label(RichText::new("History limit").color(TEXT_DIM));
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.history_limit)
+                                        .range(0..=2000)
+                                        .speed(1.0),
+                                )
+                                .changed();
+                            ui.end_row();
+                            ui.label(
+                                RichText::new("Max displayed body bytes (0 = unlimited)")
+                                    .color(TEXT_DIM),
+                            );
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.max_display_bytes)
+                                        .range(0..=200_000_000)
+                                        .speed(10_000.0),
+                                )
+                                .changed();
+                            ui.end_row();
+                            ui.label(
+                                RichText::new(
+                                    "Stream response body to disk above (bytes; 0 = never)",
+                                )
+                                .color(TEXT_DIM),
+                            );
+                            changed |= ui
+                                .add(
+                                    egui::DragValue::new(&mut s.stream_threshold_bytes)
+                                        .range(0..=10_000_000_000u64)
+                                        .speed(1024.0),
+                                )
+                                .on_hover_text(format!(
+                                    "Currently {} — larger responses are saved under <data dir>/downloads/",
+                                    apiforge::http::human_size(
+                                        s.stream_threshold_bytes.min(usize::MAX as u64) as usize
+                                    )
+                                ))
+                                .changed();
+                            ui.end_row();
+                            ui.label(RichText::new("Follow redirects").color(TEXT_DIM));
+                            changed |= checkbox(ui, &mut s.follow_redirects).changed();
+                            ui.end_row();
+                            ui.label(
+                                RichText::new("Allow insecure TLS (self-signed certs)")
+                                    .color(TEXT_DIM),
+                            );
+                            changed |= checkbox(ui, &mut s.insecure_tls).changed();
+                            ui.end_row();
+                            ui.label(
+                                RichText::new("HTTP proxy (e.g. http://127.0.0.1:8080)")
+                                    .color(TEXT_DIM),
+                            );
+                            changed |= text_input(ui, &mut s.proxy, "no proxy", false, Some(260.0))
+                                .changed();
+                            ui.end_row();
+                            ui.label(
+                                RichText::new("Client certificate PEM (mTLS)").color(TEXT_DIM),
+                            );
+                            changed |= text_input(
+                                ui,
+                                &mut s.client_cert_path,
+                                "path/to/client.crt",
+                                false,
+                                Some(260.0),
+                            )
+                            .changed();
+                            ui.end_row();
+                            ui.label(RichText::new("Client key PEM (mTLS)").color(TEXT_DIM));
+                            changed |= text_input(
+                                ui,
+                                &mut s.client_key_path,
+                                "path/to/client.key",
+                                false,
+                                Some(260.0),
+                            )
+                            .changed();
+                            ui.end_row();
+                            ui.label(
+                                RichText::new("Custom CA bundle PEM (extra trusted roots)")
+                                    .color(TEXT_DIM),
+                            );
+                            changed |= text_input(
+                                ui,
+                                &mut s.ca_cert_path,
+                                "path/to/ca-bundle.pem",
+                                false,
+                                Some(260.0),
+                            )
+                            .changed();
+                            ui.end_row();
+                        });
+                    ui.add_space(12.0);
+                    ui.label(
+                        RichText::new("Scripts run in an embedded sandboxed JS engine (Boa). No cloud account, telemetry or sign-in is required — everything runs on this machine.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Done", true).clicked() || cancel {
+                            changed = true;
+                            cancel = true;
+                        }
+                        if ghost_button(ui, "Reset to defaults", true).clicked() {
+                            s = Settings::default();
+                            changed = true;
+                        }
+                    });
+                    (changed, cancel)
+                });
+                let (changed, cancel) = res;
+                if changed {
+                    self.store.settings = s;
+                    self.touch();
+                }
+                if !closed && !cancel {
+                    self.modal = Some(Modal::Settings);
+                }
+            }
+            Modal::Runner => {
+                let cols: Vec<(String, String)> = self
+                    .store
+                    .collections
+                    .iter()
+                    .map(|c| (c.id.clone(), c.name.clone()))
+                    .collect();
+                let (res, closed) = modal_window(ctx, "Collection runner", 680.0, |ui| {
+                    let r = self.runner_modal_ui(ui, &cols);
+                    (r.0, r.1, r.2)
+                });
+                let (run, stop, _cancel) = res;
+                if run {
+                    self.start_runner();
+                }
+                if stop {
+                    self.stop_runner();
+                }
+                // Keep the runner dialog open until explicitly closed; closing never stops a running job.
+                if !closed && !res.2 {
+                    self.modal = Some(Modal::Runner);
+                }
+            }
+            Modal::Mock => {
+                let cols: Vec<(String, String)> = self
+                    .store
+                    .collections
+                    .iter()
+                    .map(|c| (c.id.clone(), c.name.clone()))
+                    .collect();
+                let (res, closed) = modal_window(ctx, "Mock server", 620.0, |ui| {
+                    let mut start = false;
+                    let mut stop = false;
+                    let mut cancel = false;
+                    row_label(ui, "COLLECTION");
+                    ui.add_space(3.0);
+                    if !cols.is_empty() {
+                        let sel_text = self
+                            .mock
+                            .collection_id
+                            .as_ref()
+                            .and_then(|id| {
+                                cols.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone())
+                            })
+                            .unwrap_or_else(|| "Pick a collection".into());
+                        egui::ComboBox::from_id_salt("mock-col")
+                            .selected_text(truncate_modal(&sel_text, 40))
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                for (cid, cname) in &cols {
+                                    if ui
+                                        .selectable_label(
+                                            self.mock.collection_id.as_deref()
+                                                == Some(cid.as_str()),
+                                            cname,
+                                        )
+                                        .clicked()
+                                        && self.mock.collection_id.as_deref() != Some(cid.as_str())
+                                    {
+                                        self.mock.collection_id = Some(cid.clone());
+                                        self.mock.folder_id = None;
+                                    }
+                                }
+                            });
+                    } else {
+                        ui.label(
+                            RichText::new("Create a collection first.")
+                                .size(12.0)
+                                .color(TEXT_FAINT),
+                        );
+                    }
+                    ui.add_space(8.0);
+                    row_label(ui, "SCOPE");
+                    ui.add_space(3.0);
+                    if let Some(cid) = self.mock.collection_id.clone() {
+                        let opts = folder_options(&self.store, &cid);
+                        let sel_idx = opts
+                            .iter()
+                            .position(|(fid, _)| fid == &self.mock.folder_id)
+                            .unwrap_or(0);
+                        let labels: Vec<&str> = opts.iter().map(|(_, n)| n.as_str()).collect();
+                        let mut idx = sel_idx;
+                        if select_index(ui, &labels, &mut idx, ui.available_width()) {
+                            self.mock.folder_id = opts.get(idx).and_then(|(fid, _)| fid.clone());
+                        }
+                    }
+                    ui.add_space(8.0);
+                    row_label(ui, "PORT (127.0.0.1 only · 0 picks a free port)");
+                    ui.add_space(3.0);
+                    ui.horizontal(|ui| {
+                        text_input(ui, &mut self.mock.port, "4010", false, Some(120.0));
+                        if self.mock.server.is_none() {
+                            if brand_button(ui, "Start", !self.mock.port.trim().is_empty())
+                                .clicked()
+                            {
+                                start = true;
+                            }
+                        } else if secondary_button(ui, "Stop", true).clicked() {
+                            stop = true;
+                        }
+                        if secondary_button(ui, "Close", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    if let Some(err) = &self.mock.error {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(err).size(12.0).color(ERR));
+                    }
+                    if let Some(srv) = &self.mock.server {
+                        ui.add_space(12.0);
+                        egui::Frame::new().fill(BG_INPUT).stroke(Stroke::new(1.0, BORDER)).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(12)).show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                chip(ui, "RUNNING", OK);
+                                ui.label(RichText::new(srv.base_url()).font(FontId::new(12.5, FontFamily::Monospace)).color(ACCENT));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ghost_button(ui, "Copy", true).clicked() {
+                                        ui.ctx().copy_text(srv.base_url());
+                                    }
+                                });
+                            });
+                            ui.add_space(6.0);
+                            ui.label(RichText::new("Routes (matched by method + path; any saved examples are returned with their status/headers/body):").size(11.5).color(TEXT_FAINT));
+                            ui.add_space(4.0);
+                            ScrollArea::vertical().id_salt("mock-routes").max_height(160.0).auto_shrink([false, true]).show(ui, |ui| {
+                                for r in &srv.route_list {
+                                    ui.label(RichText::new(r).font(FontId::new(12.0, FontFamily::Monospace)).color(TEXT_DIM));
+                                }
+                            });
+                        });
+                        ui.add_space(8.0);
+                        ui.label(RichText::new("Point any request at the base URL + path, e.g. curl \"<base>/users\". The server keeps running while you close this dialog; stop it from the mock chip in the top bar or here.").size(11.0).color(TEXT_FAINT));
+                    }
+                    (start, stop, cancel)
+                });
+                if res.0 {
+                    self.start_mock();
+                }
+                if res.1 {
+                    self.stop_mock();
+                }
+                if !closed && !res.2 {
+                    self.modal = Some(Modal::Mock);
+                }
+            }
+            Modal::Proxy => {
+                if self.proxy.handle.is_some() {
+                    ctx.request_repaint_after(Duration::from_millis(250));
+                }
+                let running_url = self.proxy.handle.as_ref().map(|h| h.url());
+                let entries: Vec<ProxyEntry> = self
+                    .proxy
+                    .capture
+                    .lock()
+                    .map(|g| g.clone())
+                    .unwrap_or_default();
+                let mut start = false;
+                let mut stop = false;
+                let mut clear = false;
+                let mut cancel = false;
+                let (res, closed) = modal_window(ctx, "Proxy interceptor", 760.0, |ui| {
+                    row_label(ui, "PORT (127.0.0.1 only · 0 picks a free port)");
+                    ui.add_space(3.0);
+                    ui.horizontal(|ui| {
+                        text_input(ui, &mut self.proxy.port, "8888", false, Some(110.0));
+                        if self.proxy.handle.is_none() {
+                            if brand_button(ui, "Start", !self.proxy.port.trim().is_empty())
+                                .clicked()
+                            {
+                                start = true;
+                            }
+                        } else if secondary_button(ui, "Stop", true).clicked() {
+                            stop = true;
+                        }
+                        if secondary_button(ui, "Close", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    if let Some(err) = &self.proxy.error {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(err).size(12.0).color(ERR));
+                    }
+                    if let Some(url) = &running_url {
+                        ui.add_space(10.0);
+                        egui::Frame::new()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    chip(ui, "RUNNING", OK);
+                                    ui.label(
+                                        RichText::new(url)
+                                            .font(FontId::new(12.5, FontFamily::Monospace))
+                                            .color(ACCENT),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if ghost_button(ui, "Copy", true).clicked() {
+                                            ui.ctx().copy_text(url.clone());
+                                        }
+                                    });
+                                });
+                            });
+                    }
+                    ui.add_space(8.0);
+                    let port_hint = self.proxy.port.trim().to_string();
+                    ui.label(
+                        RichText::new(format!(
+                            "Set Settings → Proxy URL to http://127.0.0.1:{port_hint} to route ApiForge requests through this interceptor"
+                        ))
+                        .size(11.0)
+                        .color(TEXT_FAINT),
+                    );
+                    ui.add_space(12.0);
+
+                    ui.horizontal(|ui| {
+                        row_label(ui, &format!("CAPTURED REQUESTS ({})", entries.len()));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Clear", !entries.is_empty()).clicked() {
+                                clear = true;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+
+                    // Column headers
+                    ui.horizontal(|ui| {
+                        let hdr = |ui: &mut Ui, w: f32, text: &str| {
+                            ui.add_sized(
+                                [w, 14.0],
+                                egui::Label::new(
+                                    RichText::new(text)
+                                        .font(FontId::new(10.0, semibold_family()))
+                                        .color(TEXT_FAINT),
+                                ),
+                            );
+                        };
+                        hdr(ui, 62.0, "TIME");
+                        hdr(ui, 54.0, "METHOD");
+                        hdr(ui, 40.0, "STATUS");
+                        hdr(ui, 66.0, "DURATION");
+                        hdr(ui, 64.0, "SIZE");
+                        hdr(ui, 300.0, "URL");
+                    });
+                    ScrollArea::vertical()
+                        .id_salt("proxy-entries")
+                        .max_height(170.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            if entries.is_empty() {
+                                ui.label(
+                                    RichText::new("No requests captured yet.")
+                                        .size(11.5)
+                                        .color(TEXT_FAINT),
+                                );
+                            }
+                            for e in entries.iter().rev() {
+                                let selected = self.proxy.selected == Some(e.id);
+                                ui.push_id(e.id, |ui| {
+                                    let frame = egui::Frame::new()
+                                        .fill(if selected {
+                                            tint(ACCENT, 26)
+                                        } else {
+                                            Color32::TRANSPARENT
+                                        })
+                                        .corner_radius(CornerRadius::same(5))
+                                        .inner_margin(Margin::symmetric(4, 3))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            ui.horizontal(|ui| {
+                                                let cell = |ui: &mut Ui,
+                                                            w: f32,
+                                                            text: &str,
+                                                            color: Color32,
+                                                            font: FontFamily| {
+                                                    ui.add_sized(
+                                                        [w, 16.0],
+                                                        egui::Label::new(
+                                                            RichText::new(text)
+                                                                .font(FontId::new(11.0, font))
+                                                                .color(color),
+                                                        )
+                                                        .truncate(),
+                                                    );
+                                                };
+                                                cell(
+                                                    ui,
+                                                    62.0,
+                                                    &fmt_proxy_time(e.timestamp_ms),
+                                                    TEXT_FAINT,
+                                                    FontFamily::Monospace,
+                                                );
+                                                cell(
+                                                    ui,
+                                                    54.0,
+                                                    &truncate_modal(&e.method, 8),
+                                                    TEXT,
+                                                    semibold_family(),
+                                                );
+                                                cell(
+                                                    ui,
+                                                    40.0,
+                                                    &e.status.to_string(),
+                                                    status_color(e.status),
+                                                    FontFamily::Monospace,
+                                                );
+                                                cell(
+                                                    ui,
+                                                    66.0,
+                                                    &format!("{} ms", e.duration_ms),
+                                                    TEXT_DIM,
+                                                    FontFamily::Monospace,
+                                                );
+                                                cell(
+                                                    ui,
+                                                    64.0,
+                                                    &fmt_proxy_size(e.size_bytes),
+                                                    TEXT_DIM,
+                                                    FontFamily::Monospace,
+                                                );
+                                                let url_text = truncate_modal(&e.url, 44);
+                                                cell(
+                                                    ui,
+                                                    ui.available_width() - 78.0,
+                                                    &url_text,
+                                                    TEXT_DIM,
+                                                    FontFamily::Monospace,
+                                                );
+                                                if ghost_button(ui, "Copy URL", true)
+                                                    .on_hover_text(&e.url)
+                                                    .clicked()
+                                                {
+                                                    ui.ctx().copy_text(e.url.clone());
+                                                }
+                                            });
+                                        });
+                                    if frame.response.interact(Sense::click()).clicked() {
+                                        self.proxy.selected = Some(e.id);
+                                    }
+                                });
+                            }
+                        });
+
+                    if let Some(sel) = entries.iter().find(|e| Some(e.id) == self.proxy.selected) {
+                        ui.add_space(10.0);
+                        egui::Frame::new()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(1.0, BORDER))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(&sel.method)
+                                            .font(FontId::new(12.0, semibold_family()))
+                                            .color(TEXT),
+                                    );
+                                    ui.label(
+                                        RichText::new(sel.status.to_string())
+                                            .font(FontId::new(12.0, FontFamily::Monospace))
+                                            .color(status_color(sel.status)),
+                                    );
+                                    ui.label(
+                                        RichText::new(&sel.url)
+                                            .font(FontId::new(11.5, FontFamily::Monospace))
+                                            .color(TEXT_DIM),
+                                    );
+                                });
+                                ui.add_space(6.0);
+                                ui.columns(2, |cols| {
+                                    cols[0].label(
+                                        RichText::new("REQUEST HEADERS")
+                                            .font(FontId::new(10.0, semibold_family()))
+                                            .color(TEXT_FAINT),
+                                    );
+                                    cols[0].add_space(3.0);
+                                    cols[0].label(
+                                        RichText::new(fmt_headers(&sel.request_headers))
+                                            .font(FontId::new(11.0, FontFamily::Monospace))
+                                            .color(TEXT_DIM),
+                                    );
+                                    cols[1].label(
+                                        RichText::new("RESPONSE HEADERS")
+                                            .font(FontId::new(10.0, semibold_family()))
+                                            .color(TEXT_FAINT),
+                                    );
+                                    cols[1].add_space(3.0);
+                                    cols[1].label(
+                                        RichText::new(fmt_headers(&sel.response_headers))
+                                            .font(FontId::new(11.0, FontFamily::Monospace))
+                                            .color(TEXT_DIM),
+                                    );
+                                });
+                                ui.add_space(8.0);
+                                ui.label(
+                                    RichText::new("RESPONSE PREVIEW")
+                                        .font(FontId::new(10.0, semibold_family()))
+                                        .color(TEXT_FAINT),
+                                );
+                                ui.add_space(3.0);
+                                let preview = if sel.response_preview.is_empty() {
+                                    "(empty body)".to_string()
+                                } else {
+                                    sel.response_preview.clone()
+                                };
+                                ScrollArea::both()
+                                    .id_salt("proxy-preview")
+                                    .max_height(130.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(preview)
+                                                .font(FontId::new(11.0, FontFamily::Monospace))
+                                                .color(TEXT_DIM),
+                                        );
+                                    });
+                            });
+                    }
+                    (start, stop, clear, cancel)
+                });
+                if res.0 {
+                    self.start_proxy();
+                }
+                if res.1 {
+                    self.stop_proxy();
+                }
+                if res.2 {
+                    if let Ok(mut g) = self.proxy.capture.lock() {
+                        g.clear();
+                    }
+                    self.proxy.selected = None;
+                }
+                if !closed && !res.3 {
+                    self.modal = Some(Modal::Proxy);
+                }
+            }
+            Modal::Monitors => {
+                let (res, closed) =
+                    modal_window(ctx, "Monitors", 720.0, |ui| self.monitors_modal_ui(ui));
+                if !closed && !res {
+                    self.modal = Some(Modal::Monitors);
+                }
+                self.persist();
+            }
+            Modal::Import {
+                mut kind,
+                mut text,
+                mut error,
+            } => {
+                let (res, closed) = modal_window(ctx, "Import", 620.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "FORMAT");
+                    ui.add_space(3.0);
+                    let kinds = [
+                        "Postman Collection v2.1 (JSON)",
+                        "cURL command",
+                        "OpenAPI 3 / Swagger 2 (JSON or YAML)",
+                        "Postman Environment (JSON)",
+                        "HAR 1.2 (DevTools export, JSON)",
+                        "Insomnia export (JSON or YAML)",
+                    ];
+                    let mut ki = match kind {
+                        ImportKind::Postman => 0,
+                        ImportKind::Curl => 1,
+                        ImportKind::OpenApi => 2,
+                        ImportKind::Environment => 3,
+                        ImportKind::Har => 4,
+                        ImportKind::Insomnia => 5,
+                    };
+                    if select_index(ui, &kinds, &mut ki, ui.available_width()) {
+                        kind = [
+                            ImportKind::Postman,
+                            ImportKind::Curl,
+                            ImportKind::OpenApi,
+                            ImportKind::Environment,
+                            ImportKind::Har,
+                            ImportKind::Insomnia,
+                        ][ki];
+                    }
+                    ui.add_space(8.0);
+                    row_label(
+                        ui,
+                        match kind {
+                            ImportKind::Postman => "POSTMAN COLLECTION JSON",
+                            ImportKind::Curl => "cURL COMMAND",
+                            ImportKind::OpenApi => "OPENAPI 3 / SWAGGER 2 DOCUMENT",
+                            ImportKind::Environment => "POSTMAN ENVIRONMENT JSON",
+                            ImportKind::Har => "HAR 1.2 FILE JSON",
+                            ImportKind::Insomnia => "INSOMNIA EXPORT (JSON / YAML)",
+                        },
+                    );
+                    ui.add_space(4.0);
+                    let hint = match kind {
+                            ImportKind::Postman => "Paste a Postman Collection export (v2.1, or legacy v1 JSON).",
+                            ImportKind::Curl => "curl 'https://api.test/users' -H 'Authorization: Bearer ...' -d '{\"name\":\"x\"}'",
+                            ImportKind::OpenApi => "Paste OpenAPI 3 or Swagger 2 JSON/YAML: info, servers/host, paths, components/definitions. Each operation becomes a request under {{base_url}}.",
+                            ImportKind::Environment => "Paste a Postman environment export (values: [{key,value,enabled}]).",
+                            ImportKind::Insomnia => "Paste an Insomnia export (Preferences → Data → Export: JSON v3/v4 or YAML v5). Folders, requests, headers, params, bodies, auth and sub-environments are imported.",
+                            ImportKind::Har => "Paste the contents of a .har file (devtools → Network → Save all as HAR): log.entries[].request.",
+                        };
+                    code_editor(ui, &mut text, hint, 10);
+                    if let Some(err) = &error {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(err).size(12.0).color(ERR));
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Import", !text.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit {
+                    match self.do_import(kind, &text) {
+                        Ok(msg) => {
+                            self.toast(msg, ToastKind::Ok);
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                            self.modal = Some(Modal::Import { kind, text, error });
+                        }
+                    }
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::Import { kind, text, error });
+                }
+            }
+            Modal::Export {
+                collection_id,
+                mut text,
+                mut format,
+            } => {
+                let export_text = |c: &Collection, fmt: ExportFormat| -> String {
+                    match fmt {
+                        ExportFormat::Postman => import_export::export_postman_collection(c),
+                        ExportFormat::OpenApi => import_export::export_openapi_collection(c),
+                        ExportFormat::Swagger2 => import_export::export_swagger2_collection(c),
+                    }
+                };
+                let cols: Vec<(String, String)> = self
+                    .store
+                    .collections
+                    .iter()
+                    .map(|c| (c.id.clone(), c.name.clone()))
+                    .collect();
+                let snapshots: Vec<Collection> = self.store.collections.clone();
+                let mut cid = collection_id.or_else(|| cols.first().map(|(c, _)| c.clone()));
+                if text.is_empty() {
+                    if let Some(c) = cid
+                        .as_ref()
+                        .and_then(|id| snapshots.iter().find(|c| &c.id == id))
+                    {
+                        text = export_text(c, format);
+                    }
+                }
+                let title = match format {
+                    ExportFormat::Postman => "Export · Postman Collection v2.1",
+                    ExportFormat::OpenApi => "Export · OpenAPI 3.0 (JSON)",
+                    ExportFormat::Swagger2 => "Export · Swagger 2.0 (JSON)",
+                };
+                let mut download_result: Option<Result<String, String>> = None;
+                let (res, closed) = modal_window(ctx, title, 680.0, |ui| {
+                    let mut close = false;
+                    row_label(ui, "FORMAT");
+                    ui.add_space(3.0);
+                    let mut changed_fmt = false;
+                    ui.horizontal(|ui| {
+                        if ui
+                            .selectable_label(
+                                format == ExportFormat::Postman,
+                                "Postman Collection v2.1",
+                            )
+                            .clicked()
+                            && format != ExportFormat::Postman
+                        {
+                            format = ExportFormat::Postman;
+                            changed_fmt = true;
+                        }
+                        if ui
+                            .selectable_label(format == ExportFormat::OpenApi, "OpenAPI 3.0 (JSON)")
+                            .clicked()
+                            && format != ExportFormat::OpenApi
+                        {
+                            format = ExportFormat::OpenApi;
+                            changed_fmt = true;
+                        }
+                        if ui
+                            .selectable_label(
+                                format == ExportFormat::Swagger2,
+                                "Swagger 2.0 (JSON)",
+                            )
+                            .clicked()
+                            && format != ExportFormat::Swagger2
+                        {
+                            format = ExportFormat::Swagger2;
+                            changed_fmt = true;
+                        }
+                    });
+                    ui.add_space(6.0);
+                    row_label(ui, "COLLECTION");
+                    ui.add_space(3.0);
+                    if let Some(cur) = cid.clone() {
+                        let sel_text = cols
+                            .iter()
+                            .find(|(c, _)| c == &cur)
+                            .map(|(_, n)| n.clone())
+                            .unwrap_or_default();
+                        egui::ComboBox::from_id_salt("export-col")
+                            .selected_text(truncate_modal(&sel_text, 44))
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                for (c, n) in &cols {
+                                    if ui.selectable_label(&cur == c, n).clicked() && &cur != c {
+                                        cid = Some(c.clone());
+                                        changed_fmt = true;
+                                    }
+                                }
+                            });
+                    }
+                    if changed_fmt {
+                        text = cid
+                            .as_ref()
+                            .and_then(|id| snapshots.iter().find(|c| &c.id == id))
+                            .map(|c| export_text(c, format))
+                            .unwrap_or_default();
+                    }
+                    ui.add_space(8.0);
+                    row_label(
+                        ui,
+                        match format {
+                            ExportFormat::Postman => {
+                                "JSON (paste into Postman → Import, or commit to a repo)"
+                            }
+                            ExportFormat::OpenApi => {
+                                "OpenAPI JSON (Swagger Editor, codegen, docs, API gateways)"
+                            }
+                            ExportFormat::Swagger2 => {
+                                "Swagger 2.0 JSON (legacy Swagger Editor, codegen, API gateways)"
+                            }
+                        },
+                    );
+                    ui.add_space(4.0);
+                    let mut display = text.clone();
+                    ScrollArea::vertical()
+                        .id_salt("export-scroll")
+                        .max_height(340.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            code_editor(ui, &mut display, "", 14);
+                        });
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if secondary_button(ui, "Copy JSON", !text.trim().is_empty()).clicked() {
+                            ui.ctx().copy_text(text.clone());
+                        }
+                        if secondary_button(ui, "Download JSON", !text.trim().is_empty()).clicked()
+                        {
+                            let path = apiforge::http::unique_download_path("export", "json");
+                            let saved = (|| -> Result<String, String> {
+                                if let Some(parent) = path.parent() {
+                                    std::fs::create_dir_all(parent)
+                                        .map_err(|e| format!("Could not create directory: {e}"))?;
+                                }
+                                std::fs::write(&path, text.as_bytes())
+                                    .map_err(|e| format!("Could not write file: {e}"))?;
+                                Ok(path.to_string_lossy().into_owned())
+                            })();
+                            download_result = Some(saved);
+                        }
+                        if brand_button(ui, "Close", true).clicked() {
+                            close = true;
+                        }
+                    });
+                    close
+                });
+                if let Some(result) = download_result {
+                    match result {
+                        Ok(p) => self.toast(format!("Exported to {p}"), ToastKind::Ok),
+                        Err(e) => {
+                            self.toast(format!("Could not save export: {e}"), ToastKind::Warn)
+                        }
+                    }
+                }
+                if !closed && !res {
+                    self.modal = Some(Modal::Export {
+                        collection_id: cid,
+                        text,
+                        format,
+                    });
+                }
+            }
+            Modal::Code {
+                tab_idx,
+                mut lang,
+                mut text,
+                prepared,
+                mut error,
+            } => {
+                let langs: Vec<&str> = SnippetLang::ALL.iter().map(|l| lang_label(*l)).collect();
+                let (res, closed) = modal_window(ctx, "Code snippet", 680.0, |ui| {
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        if select_index(ui, &langs, &mut lang, 220.0) {
+                            text = match &prepared {
+                                Some(p) => codegen::snippet(SnippetLang::ALL[lang], p),
+                                None => text.clone(),
+                            };
+                        }
+                        if secondary_button(ui, "Copy", !text.trim().is_empty()).clicked() {
+                            ui.ctx().copy_text(text.clone());
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                    if let Some(err) = &error {
+                        ui.label(RichText::new(err).size(12.0).color(ERR));
+                    } else {
+                        let mut display = text.clone();
+                        ScrollArea::vertical()
+                            .id_salt("code-scroll")
+                            .max_height(420.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                code_editor(ui, &mut display, "", 16);
+                            });
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(format!("Snippet from tab #{} using the current URL, headers, auth and body (variables resolved with the active environment).", tab_idx + 1)).size(11.0).color(TEXT_FAINT));
+                    }
+                    close
+                });
+                let _ = error;
+                if !closed && !res {
+                    error = None;
+                    self.modal = Some(Modal::Code {
+                        tab_idx,
+                        lang,
+                        text,
+                        prepared,
+                        error,
+                    });
+                }
+            }
+            Modal::Docs {
+                collection_id,
+                mut text,
+            } => {
+                let cols: Vec<(String, String)> = self
+                    .store
+                    .collections
+                    .iter()
+                    .map(|c| (c.id.clone(), c.name.clone()))
+                    .collect();
+                let mut cid = collection_id.or_else(|| cols.first().map(|(c, _)| c.clone()));
+                let (res, closed) = modal_window(ctx, "Documentation", 700.0, |ui| {
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        if let Some(cur) = cid.clone() {
+                            let sel_text = cols
+                                .iter()
+                                .find(|(c, _)| c == &cur)
+                                .map(|(_, n)| n.clone())
+                                .unwrap_or_default();
+                            egui::ComboBox::from_id_salt("docs-col")
+                                .selected_text(truncate_modal(&sel_text, 34))
+                                .width(220.0)
+                                .show_ui(ui, |ui| {
+                                    for (c, n) in &cols {
+                                        if ui.selectable_label(&cur == c, n).clicked() && &cur != c
+                                        {
+                                            cid = Some(c.clone());
+                                        }
+                                    }
+                                });
+                        }
+                        if secondary_button(ui, "Copy Markdown", !text.trim().is_empty()).clicked()
+                        {
+                            ui.ctx().copy_text(text.clone());
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                    let mut display = text.clone();
+                    ScrollArea::vertical()
+                        .id_salt("docs-scroll")
+                        .max_height(430.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            code_editor(ui, &mut display, "", 18);
+                        });
+                    close
+                });
+                if let Some(id) = cid.clone() {
+                    if let Some(c) = self.store.find_collection(&id) {
+                        let fresh = crate::sidebar::generate_docs(c);
+                        if fresh != text {
+                            text = fresh;
+                        }
+                    }
+                }
+                if !closed && !res {
+                    self.modal = Some(Modal::Docs {
+                        collection_id: cid,
+                        text,
+                    });
+                }
+            }
+            Modal::Examples {
+                collection_id,
+                request_id,
+                mut selected,
+            } => {
+                let req_snapshot = self
+                    .store
+                    .find_request(&collection_id, &request_id)
+                    .cloned();
+                let Some(req) = req_snapshot else {
+                    return;
+                };
+                let title = format!("Examples · {}", req.spec.display_name());
+                let (res, closed) = modal_window(ctx, &title, 700.0, |ui| {
+                    let mut close = false;
+                    let mut delete: Option<String> = None;
+                    match selected {
+                        Some(i) if i < req.examples.len() => {
+                            let ex = &req.examples[i];
+                            ui.horizontal(|ui| {
+                                if ghost_button(ui, "← All examples", true).clicked() {
+                                    selected = None;
+                                }
+                                ui.label(
+                                    RichText::new(&ex.name)
+                                        .font(FontId::new(12.5, semibold_family()))
+                                        .color(TEXT),
+                                );
+                                chip(
+                                    ui,
+                                    &format!("{} {}", ex.response.status, ex.response.status_text),
+                                    status_color(ex.response.status),
+                                );
+                                if ghost_button(ui, "Copy body", true).clicked() {
+                                    ui.ctx().copy_text(ex.response.body.clone());
+                                }
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ghost_button(ui, "Close", true).clicked() {
+                                        close = true;
+                                    }
+                                });
+                            });
+                            ui.add_space(8.0);
+                            let mut body = ex.response.body.clone();
+                            ScrollArea::vertical()
+                                .id_salt("example-body")
+                                .max_height(420.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    code_editor(ui, &mut body, "empty body", 16);
+                                });
+                        }
+                        _ => {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} example(s) saved with this request",
+                                        req.examples.len()
+                                    ))
+                                    .size(12.0)
+                                    .color(TEXT_DIM),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ghost_button(ui, "Close", true).clicked() {
+                                        close = true;
+                                    }
+                                });
+                            });
+                            ui.add_space(8.0);
+                            if req.examples.is_empty() {
+                                ui.label(RichText::new("Send the request, then click \"Save example\" in the response header to keep a sample response here.").size(12.0).color(TEXT_FAINT));
+                            }
+                            for (i, ex) in req.examples.iter().enumerate() {
+                                let (rect, resp) = ui.allocate_exact_size(
+                                    egui::vec2(ui.available_width(), 40.0),
+                                    Sense::click(),
+                                );
+                                if resp.hovered() {
+                                    ui.painter()
+                                        .rect_filled(rect, CornerRadius::same(8), BG_HOVER);
+                                }
+                                ui.painter().circle_filled(
+                                    egui::pos2(rect.min.x + 12.0, rect.center().y),
+                                    4.0,
+                                    status_color(ex.response.status),
+                                );
+                                ui.painter().text(
+                                    egui::pos2(rect.min.x + 26.0, rect.min.y + 13.0),
+                                    Align2::LEFT_CENTER,
+                                    &ex.name,
+                                    FontId::new(12.5, medium_family()),
+                                    TEXT,
+                                );
+                                ui.painter().text(
+                                    egui::pos2(rect.min.x + 26.0, rect.min.y + 28.0),
+                                    Align2::LEFT_CENTER,
+                                    format!(
+                                        "{} {} · {} · {} ms",
+                                        ex.response.status,
+                                        ex.response.status_text,
+                                        apiforge::http::human_size(ex.response.size),
+                                        ex.response.duration_ms
+                                    ),
+                                    FontId::new(11.0, FontFamily::Proportional),
+                                    TEXT_FAINT,
+                                );
+                                if resp.clicked() {
+                                    selected = Some(i);
+                                }
+                                let ex_id = ex.id.clone();
+                                resp.context_menu(|ui| {
+                                    if ui.button("View").clicked() {
+                                        selected = Some(i);
+                                        ui.close();
+                                    }
+                                    if ui.button("Delete example").clicked() {
+                                        delete = Some(ex_id.clone());
+                                        ui.close();
+                                    }
+                                });
+                            }
+                        }
+                    }
+                    if let Some(ex_id) = delete {
+                        if let Some(r) = self.store.find_request_mut(&collection_id, &request_id) {
+                            r.examples.retain(|e| e.id != ex_id);
+                        }
+                        self.touch();
+                    }
+                    (selected, close)
+                });
+                let (sel, close) = res;
+                if sel != selected {
+                    self.modal = Some(Modal::Examples {
+                        collection_id,
+                        request_id,
+                        selected: sel,
+                    });
+                } else if !closed && !close {
+                    self.modal = Some(Modal::Examples {
+                        collection_id,
+                        request_id,
+                        selected,
+                    });
+                }
+            }
+            Modal::Cookies => {
+                let mut delete_idx: Option<usize> = None;
+                let mut clear = false;
+                let (res, closed) = modal_window(ctx, "Cookies", 720.0, |ui| {
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("{} stored cookie(s) — sent automatically based on domain/path/secure/expiry.", self.store.cookies.len())).size(12.0).color(TEXT_DIM));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                    if self.store.cookies.is_empty() {
+                        ui.label(
+                            RichText::new(
+                                "No cookies yet. Set-Cookie headers on responses are stored here.",
+                            )
+                            .size(12.0)
+                            .color(TEXT_FAINT),
+                        );
+                    }
+                    ScrollArea::vertical()
+                        .id_salt("cookies-scroll")
+                        .max_height(360.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            let now = now_millis();
+                            for (i, c) in self.store.cookies.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(&c.name)
+                                            .font(FontId::new(12.0, FontFamily::Monospace))
+                                            .color(TEXT),
+                                    );
+                                    ui.label(
+                                        RichText::new(truncate_modal(&c.value, 30))
+                                            .font(FontId::new(12.0, FontFamily::Monospace))
+                                            .color(TEXT_DIM),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!("{}{}", c.domain, c.path))
+                                            .size(11.0)
+                                            .color(TEXT_FAINT),
+                                    );
+                                    if c.is_expired(now) {
+                                        chip(ui, "EXPIRED", TEXT_FAINT);
+                                    }
+                                    if c.secure {
+                                        chip(ui, "SECURE", INFO);
+                                    }
+                                    if c.http_only {
+                                        chip(ui, "HTTPONLY", TEXT_FAINT);
+                                    }
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if icon_button(ui, "×", "Delete cookie").clicked() {
+                                            delete_idx = Some(i);
+                                        }
+                                    });
+                                });
+                            }
+                        });
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if secondary_button(ui, "Clear all cookies", !self.store.cookies.is_empty())
+                            .clicked()
+                        {
+                            clear = true;
+                        }
+                    });
+                    close
+                });
+                if let Some(i) = delete_idx {
+                    if i < self.store.cookies.len() {
+                        self.store.cookies.remove(i);
+                        self.touch();
+                    }
+                }
+                if clear {
+                    self.modal = Some(Modal::Confirm {
+                        title: "Clear cookies?".into(),
+                        message: "All stored cookies will be removed.".into(),
+                        action: ConfirmAction::ClearCookies,
+                    });
+                    return;
+                }
+                if !closed && !res && self.modal.is_none() {
+                    self.modal = Some(Modal::Cookies);
+                }
+            }
+            Modal::WebSocket => {
+                let (res, closed) =
+                    modal_window(ctx, "WebSocket", 660.0, |ui| self.ws_modal_ui(ui));
+                let (connect, disconnect, send, close) = res;
+                if connect {
+                    self.ws_connect();
+                }
+                if disconnect {
+                    self.ws_disconnect();
+                }
+                if send {
+                    self.ws_send_current();
+                }
+                if !closed && !close {
+                    self.modal = Some(Modal::WebSocket);
+                }
+            }
+            Modal::Sse {
+                tab_idx,
+                url,
+                mut events,
+                mut rx,
+                stop,
+                mut running,
+                mut status,
+                mut failed,
+            } => {
+                let mut got: Vec<apiforge::sse::SseEvent> = Vec::new();
+                let mut disc = false;
+                if let Some(r) = &rx {
+                    loop {
+                        match r.try_recv() {
+                            Ok(ev) => got.push(ev),
+                            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                disc = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                for ev in got {
+                    match ev {
+                        apiforge::sse::SseEvent::Open {
+                            status: st,
+                            content_type,
+                        } => {
+                            status = format!(
+                                "Connected · HTTP {st}{}",
+                                if content_type.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" · {content_type}")
+                                }
+                            );
+                        }
+                        apiforge::sse::SseEvent::Message { event, id, data } => {
+                            let prefix = if id.is_empty() {
+                                String::new()
+                            } else {
+                                format!("#{id} ")
+                            };
+                            events.push(("event".into(), format!("{prefix}{event}  {data}")));
+                            if events.len() > 400 {
+                                let drop_n = events.len() - 400;
+                                events.drain(0..drop_n);
+                            }
+                        }
+                        apiforge::sse::SseEvent::Closed(reason) => {
+                            failed = !(reason == "Stopped" || reason == "Stream ended by server");
+                            status = reason;
+                            running = false;
+                            rx = None;
+                        }
+                    }
+                }
+                if disc && running {
+                    status = "Stream worker ended".into();
+                    running = false;
+                    rx = None;
+                }
+                if running {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(120));
+                }
+                let stop_flag = stop.clone();
+                let (res, closed) = modal_window(ctx, "SSE stream", 720.0, |ui| {
+                    let mut do_stop = false;
+                    let mut close = false;
+                    let mut clear = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "ENDPOINT");
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(truncate_modal(&url, 60))
+                                    .font(FontId::new(12.0, FontFamily::Monospace))
+                                    .color(TEXT_DIM),
+                            )
+                            .truncate(),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                            if running {
+                                if secondary_button(ui, "Stop", true).clicked() {
+                                    do_stop = true;
+                                }
+                            } else if secondary_button(ui, "Clear log", true).clicked() {
+                                clear = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if running {
+                            ui.add(egui::Spinner::new().size(13.0).color(ACCENT));
+                        }
+                        chip(
+                            ui,
+                            if running {
+                                "LIVE"
+                            } else if failed {
+                                "ENDED (ERROR)"
+                            } else {
+                                "ENDED"
+                            },
+                            if failed {
+                                ERR
+                            } else if running {
+                                OK
+                            } else {
+                                TEXT_DIM
+                            },
+                        );
+                        ui.label(RichText::new(&status).size(12.0).color(if failed {
+                            ERR
+                        } else {
+                            TEXT_DIM
+                        }));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("{} events", events.len()))
+                                    .size(11.0)
+                                    .color(TEXT_FAINT),
+                            );
+                        });
+                    });
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(BG_INPUT)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ScrollArea::vertical()
+                                .id_salt("sse-log")
+                                .max_height(320.0)
+                                .min_scrolled_height(320.0)
+                                .auto_shrink([false, false])
+                                .stick_to_bottom(true)
+                                .show(ui, |ui| {
+                                    if events.is_empty() {
+                                        ui.label(
+                                            RichText::new("Waiting for server-sent events…")
+                                                .size(12.0)
+                                                .color(TEXT_FAINT),
+                                        );
+                                    }
+                                    for (_kind, line) in &events {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(line)
+                                                    .font(FontId::new(12.0, FontFamily::Monospace))
+                                                    .color(TEXT),
+                                            )
+                                            .selectable(true),
+                                        );
+                                    }
+                                });
+                        });
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Live text/event-stream using this tab's URL, method, headers, auth and cookies. The request editor Send button still does a normal (buffered) request.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    (do_stop, clear, close)
+                });
+                let (do_stop, clear, close) = res;
+                if do_stop {
+                    stop.store(true, Ordering::Relaxed);
+                    status = "Stopping…".into();
+                }
+                if clear {
+                    events.clear();
+                }
+                if closed || close {
+                    stop_flag.store(true, Ordering::Relaxed);
+                } else {
+                    self.modal = Some(Modal::Sse {
+                        tab_idx,
+                        url,
+                        events,
+                        rx,
+                        stop,
+                        running,
+                        status,
+                        failed,
+                    });
+                }
+            }
+            Modal::SocketIo {
+                mut url,
+                mut namespace,
+                mut polling,
+                mut event,
+                mut data,
+                mut client,
+                mut connected,
+                mut log,
+                mut error,
+            } => {
+                if let Some(c) = client.as_mut() {
+                    if let Err(e) = c.poll(&mut log) {
+                        log.push(("err".into(), e.clone()));
+                        error = Some(e);
+                        client = None;
+                        connected = false;
+                    }
+                    if log.len() > 300 {
+                        let drop_n = log.len() - 300;
+                        log.drain(0..drop_n);
+                    }
+                }
+                if connected {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                let (res, closed) = modal_window(ctx, "Socket.IO", 760.0, |ui| {
+                    let mut do_connect = false;
+                    let mut do_disconnect = false;
+                    let mut do_emit = false;
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "SERVER");
+                        text_input(ui, &mut url, "http://localhost:3000", true, Some(210.0));
+                        text_input(ui, &mut namespace, "/", true, Some(90.0));
+                        checkbox(ui, &mut polling).on_hover_text(
+                            "HTTP long-polling transport (Engine.IO polling) instead of WebSocket",
+                        );
+                        ui.label(RichText::new("Polling").size(11.0).color(TEXT_DIM));
+                        if connected {
+                            if secondary_button(ui, "Disconnect", true).clicked() {
+                                do_disconnect = true;
+                            }
+                            chip(ui, "CONNECTED", OK);
+                        } else if brand_button(ui, "Connect", !url.trim().is_empty()).clicked() {
+                            do_connect = true;
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Socket.IO v4 over Engine.IO v4 WebSocket (/socket.io/?EIO=4&transport=websocket). Namespaces, events and automatic ping/pong; payloads are JSON values.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    if let Some(err) = &error {
+                        ui.add_space(6.0);
+                        egui::Frame::new()
+                            .fill(tint(ERR, 18))
+                            .stroke(Stroke::new(1.0, tint(ERR, 100)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(9))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new(err).size(12.0).color(ERR));
+                            });
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "EMIT");
+                        text_input(ui, &mut event, "event name", true, Some(160.0));
+                        let w = (ui.available_width() - 100.0).max(120.0);
+                        text_input(
+                            ui,
+                            &mut data,
+                            "JSON data, e.g. {\"text\":\"hi\"} or \"hello\"",
+                            true,
+                            Some(w),
+                        );
+                        if brand_button(ui, "Emit", connected && !event.trim().is_empty()).clicked()
+                        {
+                            do_emit = true;
+                        }
+                    });
+                    ui.add_space(10.0);
+                    egui::Frame::new()
+                        .fill(BG_INPUT)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ScrollArea::vertical()
+                                .id_salt("sio-log")
+                                .max_height(260.0)
+                                .min_scrolled_height(260.0)
+                                .auto_shrink([false, false])
+                                .stick_to_bottom(true)
+                                .show(ui, |ui| {
+                                    if log.is_empty() {
+                                        ui.label(
+                                            RichText::new("No packets yet.")
+                                                .size(12.0)
+                                                .color(TEXT_FAINT),
+                                        );
+                                    }
+                                    for (kind, line) in &log {
+                                        let (tag, color) = match kind.as_str() {
+                                            "recv" => ("← on", INFO),
+                                            "emit" => ("→ emit", ACCENT),
+                                            "err" => ("!", ERR),
+                                            _ => ("·", TEXT_FAINT),
+                                        };
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                RichText::new(tag)
+                                                    .font(FontId::new(10.5, semibold_family()))
+                                                    .color(color),
+                                            );
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(line)
+                                                        .font(FontId::new(
+                                                            12.0,
+                                                            FontFamily::Monospace,
+                                                        ))
+                                                        .color(TEXT),
+                                                )
+                                                .selectable(true),
+                                            );
+                                        });
+                                    }
+                                });
+                        });
+                    (do_connect, do_disconnect, do_emit, close)
+                });
+                let (do_connect, do_disconnect, do_emit, close) = res;
+                if do_connect && client.is_none() {
+                    match apiforge::socketio::SocketIoClient::connect_with(
+                        &url, &namespace, polling,
+                    ) {
+                        Ok(c) => {
+                            log.push((
+                                "sys".into(),
+                                format!(
+                                    "WebSocket open → waiting for Engine.IO handshake ({})",
+                                    apiforge::socketio::engine_url(&url)
+                                ),
+                            ));
+                            client = Some(c);
+                            connected = true;
+                            error = None;
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                            connected = false;
+                        }
+                    }
+                }
+                if do_emit {
+                    if let Some(c) = client.as_mut() {
+                        match c.emit(&event, &data) {
+                            Ok(()) => log.push((
+                                "emit".into(),
+                                format!("{}  {}", event.trim(), data.trim()),
+                            )),
+                            Err(e) => error = Some(e),
+                        }
+                    }
+                }
+                if do_disconnect {
+                    if let Some(c) = client.as_mut() {
+                        c.disconnect();
+                        log.push(("sys".into(), "Disconnected".into()));
+                    }
+                    client = None;
+                    connected = false;
+                }
+                if !closed && !close {
+                    self.modal = Some(Modal::SocketIo {
+                        url,
+                        namespace,
+                        polling,
+                        event,
+                        data,
+                        client,
+                        connected,
+                        log,
+                        error,
+                    });
+                }
+            }
+            Modal::Mqtt {
+                mut host,
+                mut port,
+                mut tls,
+                mut ws,
+                mut qos1,
+                mut qos2,
+                mut client_id,
+                mut sub_topic,
+                mut pub_topic,
+                mut pub_payload,
+                mut username,
+                mut password,
+                mut will_topic,
+                mut will_payload,
+                mut retain,
+                mut client,
+                mut connected,
+                mut log,
+                mut error,
+            } => {
+                if let Some(c) = client.as_mut() {
+                    match c.poll() {
+                        Ok(evs) => {
+                            for ev in evs {
+                                match ev {
+                                    apiforge::mqtt::MqttEvent::Publish { topic, payload } => {
+                                        log.push(("recv".into(), format!("{topic}  ←  {payload}")));
+                                    }
+                                    apiforge::mqtt::MqttEvent::SubAck(rc) => {
+                                        log.push(("sys".into(), format!("SUBACK (qos code {rc})")));
+                                    }
+                                    apiforge::mqtt::MqttEvent::ConnAck(_) => {}
+                                    apiforge::mqtt::MqttEvent::Ping => {
+                                        log.push(("sys".into(), "PINGRESP".into()));
+                                    }
+                                    apiforge::mqtt::MqttEvent::PubAck => {
+                                        log.push(("sys".into(), "PUBACK received".into()));
+                                    }
+                                    apiforge::mqtt::MqttEvent::PubRec(pid) => {
+                                        log.push((
+                                            "sys".into(),
+                                            format!("PUBREC {pid} → PUBREL sent"),
+                                        ));
+                                    }
+                                    apiforge::mqtt::MqttEvent::PubComp(pid) => {
+                                        log.push((
+                                            "sys".into(),
+                                            format!("PUBCOMP {pid} · QoS 2 delivered"),
+                                        ));
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            if log.len() > 300 {
+                                let drop_n = log.len() - 300;
+                                log.drain(0..drop_n);
+                            }
+                        }
+                        Err(e) => {
+                            log.push(("err".into(), e.clone()));
+                            error = Some(e);
+                            client = None;
+                            connected = false;
+                        }
+                    }
+                }
+                if connected {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(120));
+                }
+                let (res, closed) = modal_window(ctx, "MQTT", 760.0, |ui| {
+                    let mut do_connect = false;
+                    let mut do_disconnect = false;
+                    let mut do_sub = false;
+                    let mut do_pub = false;
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "BROKER");
+                        text_input(ui, &mut host, "test.mosquitto.org", true, Some(190.0));
+                        text_input(ui, &mut port, "1883", false, Some(58.0));
+                        checkbox(ui, &mut tls).on_hover_text("TLS (use port 8883)");
+                        ui.label(RichText::new("TLS").size(11.0).color(TEXT_DIM));
+                        checkbox(ui, &mut ws).on_hover_text(
+                            "MQTT over WebSocket (ws://…/mqtt, wss:// with TLS on port 8084/443)",
+                        );
+                        ui.label(RichText::new("WS").size(11.0).color(TEXT_DIM));
+                        text_input(ui, &mut client_id, "client id", false, Some(110.0));
+                        if connected {
+                            if secondary_button(ui, "Disconnect", true).clicked() {
+                                do_disconnect = true;
+                            }
+                            chip(ui, "ONLINE", OK);
+                        } else {
+                            if brand_button(ui, "Connect", !host.trim().is_empty()).clicked() {
+                                do_connect = true;
+                            }
+                            chip(ui, "OFFLINE", TEXT_FAINT);
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("MQTT 3.1.1 over TCP/TLS or WebSocket (WS checkbox; ws://…:port/mqtt): QoS 0/1/2, username/password, will and retained publishes. Keepalive is off.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    if let Some(err) = &error {
+                        ui.add_space(6.0);
+                        egui::Frame::new()
+                            .fill(tint(ERR, 18))
+                            .stroke(Stroke::new(1.0, tint(ERR, 100)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(9))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new(err).size(12.0).color(ERR));
+                            });
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "AUTH/WILL");
+                        text_input(ui, &mut username, "username", false, Some(110.0));
+                        text_input_password(ui, &mut password, "password", false, Some(110.0));
+                        text_input(
+                            ui,
+                            &mut will_topic,
+                            "will topic (optional)",
+                            true,
+                            Some(170.0),
+                        );
+                        let w = (ui.available_width() - 10.0).max(90.0);
+                        text_input(ui, &mut will_payload, "will payload", false, Some(w));
+                    });
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "SUBSCRIBE");
+                        text_input(
+                            ui,
+                            &mut sub_topic,
+                            "topic, e.g. apiforge/demo",
+                            true,
+                            Some(300.0),
+                        );
+                        if secondary_button(
+                            ui,
+                            "Subscribe",
+                            connected && !sub_topic.trim().is_empty(),
+                        )
+                        .clicked()
+                        {
+                            do_sub = true;
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "PUBLISH");
+                        text_input(ui, &mut pub_topic, "topic", true, Some(220.0));
+                        text_input(ui, &mut pub_payload, "payload (text)", false, Some(180.0));
+                        checkbox(ui, &mut qos1).on_hover_text("QoS 1 (acknowledged with PUBACK)");
+                        ui.label(RichText::new("QoS 1").size(11.0).color(TEXT_DIM));
+                        checkbox(ui, &mut qos2)
+                            .on_hover_text("QoS 2 (PUBREC → PUBREL → PUBCOMP, exactly-once)");
+                        ui.label(RichText::new("QoS 2").size(11.0).color(TEXT_DIM));
+                        checkbox(ui, &mut retain).on_hover_text("Retain flag on published message");
+                        ui.label(RichText::new("Retain").size(11.0).color(TEXT_DIM));
+                        if brand_button(ui, "Publish", connected && !pub_topic.trim().is_empty())
+                            .clicked()
+                        {
+                            do_pub = true;
+                        }
+                    });
+                    ui.add_space(10.0);
+                    egui::Frame::new()
+                        .fill(BG_INPUT)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ScrollArea::vertical()
+                                .id_salt("mqtt-log")
+                                .max_height(260.0)
+                                .min_scrolled_height(260.0)
+                                .auto_shrink([false, false])
+                                .stick_to_bottom(true)
+                                .show(ui, |ui| {
+                                    if log.is_empty() {
+                                        ui.label(
+                                            RichText::new("No messages yet.")
+                                                .size(12.0)
+                                                .color(TEXT_FAINT),
+                                        );
+                                    }
+                                    for (kind, line) in &log {
+                                        let (tag, color) = match kind.as_str() {
+                                            "recv" => ("← sub", INFO),
+                                            "pub" => ("→ pub", ACCENT),
+                                            "err" => ("!", ERR),
+                                            _ => ("·", TEXT_FAINT),
+                                        };
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.label(
+                                                RichText::new(tag)
+                                                    .font(FontId::new(10.5, semibold_family()))
+                                                    .color(color),
+                                            );
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(line)
+                                                        .font(FontId::new(
+                                                            12.0,
+                                                            FontFamily::Monospace,
+                                                        ))
+                                                        .color(TEXT),
+                                                )
+                                                .selectable(true),
+                                            );
+                                        });
+                                    }
+                                });
+                        });
+                    (do_connect, do_disconnect, do_sub, do_pub, close)
+                });
+                let (do_connect, do_disconnect, do_sub, do_pub, close) = res;
+                if do_connect && client.is_none() {
+                    let p: u16 = port.trim().parse().unwrap_or(1883);
+                    let opts = apiforge::mqtt::MqttConnectOptions {
+                        client_id: client_id.clone(),
+                        tls,
+                        username: username.clone(),
+                        password: password.clone(),
+                        will_topic: will_topic.clone(),
+                        will_payload: will_payload.clone(),
+                        ws,
+                    };
+                    match apiforge::mqtt::MqttClient::connect(&host, p, &opts) {
+                        Ok(c) => {
+                            log.push(("sys".into(), format!("Connected to {}:{p}", host.trim())));
+                            client = Some(c);
+                            connected = true;
+                            error = None;
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                            connected = false;
+                        }
+                    }
+                }
+                if do_sub {
+                    if let Some(c) = client.as_mut() {
+                        match c.subscribe(
+                            &sub_topic,
+                            if qos2 {
+                                2
+                            } else if qos1 {
+                                1
+                            } else {
+                                0
+                            },
+                        ) {
+                            Ok(()) => {
+                                log.push(("sys".into(), format!("SUBSCRIBE {}", sub_topic.trim())))
+                            }
+                            Err(e) => error = Some(e),
+                        }
+                    }
+                }
+                if do_pub {
+                    if let Some(c) = client.as_mut() {
+                        let topic = pub_topic.clone();
+                        let payload = pub_payload.clone();
+                        match c.publish(
+                            &topic,
+                            &payload,
+                            if qos2 {
+                                2
+                            } else if qos1 {
+                                1
+                            } else {
+                                0
+                            },
+                            retain,
+                        ) {
+                            Ok(()) => log
+                                .push(("pub".into(), format!("{}  →  {}", topic.trim(), payload))),
+                            Err(e) => error = Some(e),
+                        }
+                    }
+                }
+                if do_disconnect {
+                    if let Some(c) = client.as_mut() {
+                        c.disconnect();
+                        log.push(("sys".into(), "DISCONNECT".into()));
+                    }
+                    client = None;
+                    connected = false;
+                }
+                if !closed && !close {
+                    self.modal = Some(Modal::Mqtt {
+                        host,
+                        port,
+                        tls,
+                        ws,
+                        qos1,
+                        qos2,
+                        client_id,
+                        sub_topic,
+                        pub_topic,
+                        pub_payload,
+                        username,
+                        password,
+                        will_topic,
+                        will_payload,
+                        retain,
+                        client,
+                        connected,
+                        log,
+                        error,
+                    });
+                }
+            }
+            Modal::Soap {
+                mut url,
+                mut service,
+                mut error,
+                mut selected,
+                mut params,
+                mut envelope,
+                mut response,
+                mut call_error,
+                mut wss_enabled,
+                mut wss_username,
+                mut wss_password,
+                mut wss_digest,
+                mut mtom_b64,
+                mut mtom_ct,
+                mut saved_note,
+            } => {
+                let mut save_att: Option<usize> = None;
+                let (res, closed) = modal_window(ctx, "SOAP / WSDL", 800.0, |ui| {
+                    let mut do_load = false;
+                    let mut do_build = false;
+                    let mut do_send = false;
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "WSDL URL");
+                        let w = (ui.available_width() - 170.0).max(200.0);
+                        text_input(
+                            ui,
+                            &mut url,
+                            "https://example.com/service?wsdl",
+                            false,
+                            Some(w),
+                        );
+                        if secondary_button(ui, "Load WSDL", !url.trim().is_empty()).clicked() {
+                            do_load = true;
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    if let Some(err) = &error {
+                        egui::Frame::new()
+                            .fill(tint(ERR, 18))
+                            .stroke(Stroke::new(1.0, tint(ERR, 90)))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new(err).size(12.0).color(ERR));
+                            });
+                        ui.add_space(6.0);
+                    }
+                    if let Some(svc) = &service {
+                        ui.horizontal(|ui| {
+                            row_label(ui, "ENDPOINT");
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(truncate_modal(&svc.endpoint, 72))
+                                        .font(FontId::new(12.0, FontFamily::Monospace))
+                                        .color(TEXT_DIM),
+                                )
+                                .truncate(),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            row_label(ui, "NAMESPACE");
+                            ui.label(
+                                RichText::new(truncate_modal(&svc.target_ns, 72))
+                                    .font(FontId::new(11.5, FontFamily::Monospace))
+                                    .color(TEXT_FAINT),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("OPERATIONS")
+                                .font(FontId::new(10.5, semibold_family()))
+                                .color(TEXT_FAINT),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            for (i, op) in svc.operations.iter().enumerate() {
+                                if ui
+                                    .selectable_label(
+                                        selected == i,
+                                        RichText::new(&op.name).size(12.0),
+                                    )
+                                    .clicked()
+                                {
+                                    selected = i;
+                                }
+                            }
+                        });
+                        if let Some(op) = svc.operations.get(selected) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} · SOAP {}{}",
+                                    if op.soap_action.is_empty() {
+                                        "SOAPAction: (none)"
+                                    } else {
+                                        op.soap_action.as_str()
+                                    },
+                                    if op.soap12 { "1.2" } else { "1.1" },
+                                    if op.input_message.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(" · input {}", op.input_message)
+                                    }
+                                ))
+                                .size(11.0)
+                                .color(TEXT_FAINT),
+                            );
+                        }
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new("PARAMS (JSON object or raw child XML)")
+                                .font(FontId::new(10.5, semibold_family()))
+                                .color(TEXT_FAINT),
+                        );
+                        let w = ui.available_width();
+                        text_input(
+                            ui,
+                            &mut params,
+                            "{\"intA\": 5, \"intB\": 7}   or   <msg>hi</msg>",
+                            true,
+                            Some(w),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            checkbox(ui, &mut wss_enabled)
+                                .on_hover_text("Add WS-Security UsernameToken to the SOAP Header");
+                            ui.label(
+                                RichText::new("WS-Security UsernameToken")
+                                    .size(11.5)
+                                    .color(TEXT_DIM),
+                            );
+                            if wss_enabled {
+                                text_input(ui, &mut wss_username, "username", false, Some(110.0));
+                                text_input_password(
+                                    ui,
+                                    &mut wss_password,
+                                    "password",
+                                    false,
+                                    Some(110.0),
+                                );
+                                checkbox(ui, &mut wss_digest)
+                                    .on_hover_text("OASIS PasswordDigest: Base64(SHA-1(nonce || created || password))");
+                                ui.label(
+                                    RichText::new(if wss_digest {
+                                        "PasswordDigest"
+                                    } else {
+                                        "PasswordText"
+                                    })
+                                    .size(11.0)
+                                    .color(TEXT_FAINT),
+                                );
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            row_label(ui, "MTOM");
+                            let w = (ui.available_width() - 160.0).max(120.0);
+                            text_input(
+                                ui,
+                                &mut mtom_b64,
+                                "attachment base64 (optional; reference with <xop:Include href=\"cid:attachment1@apiforge\"/>)",
+                                true,
+                                Some(w),
+                            );
+                            text_input(
+                                ui,
+                                &mut mtom_ct,
+                                "image/png",
+                                false,
+                                Some(110.0),
+                            );
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if secondary_button(ui, "Build envelope", true).clicked() {
+                                do_build = true;
+                            }
+                            if brand_button(ui, "Send SOAP", true).clicked() {
+                                do_send = true;
+                            }
+                            if let Some(env) = &envelope {
+                                ui.label(
+                                    RichText::new(format!("{} chars", env.len()))
+                                        .size(11.0)
+                                        .color(TEXT_FAINT),
+                                );
+                            }
+                        });
+                        if let Some(env) = &envelope {
+                            ui.add_space(4.0);
+                            egui::Frame::new()
+                                .fill(BG_INPUT)
+                                .stroke(Stroke::new(1.0, BORDER))
+                                .corner_radius(CornerRadius::same(9))
+                                .inner_margin(Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ScrollArea::vertical()
+                                        .id_salt("soap-env")
+                                        .max_height(110.0)
+                                        .auto_shrink([false, false])
+                                        .show(ui, |ui| {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(env)
+                                                        .font(FontId::new(
+                                                            11.0,
+                                                            FontFamily::Monospace,
+                                                        ))
+                                                        .color(TEXT_DIM),
+                                                )
+                                                .selectable(true),
+                                            );
+                                        });
+                                });
+                        }
+                    } else if error.is_none() {
+                        ui.label(
+                            RichText::new("Enter a WSDL URL and click Load WSDL. Operations, endpoint and SOAPAction come from the document; the request body is generated as a SOAP envelope.")
+                                .size(11.5)
+                                .color(TEXT_FAINT),
+                        );
+                    }
+                    if let Some(err) = &call_error {
+                        ui.add_space(6.0);
+                        egui::Frame::new()
+                            .fill(tint(ERR, 18))
+                            .stroke(Stroke::new(1.0, tint(ERR, 90)))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new(err).size(12.0).color(ERR));
+                            });
+                    }
+                    if let Some(resp) = &response {
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            row_label(ui, "RESPONSE");
+                            chip(
+                                ui,
+                                if resp.fault.is_some() { "FAULT" } else { "OK" },
+                                if resp.fault.is_some() { ERR } else { OK },
+                            );
+                            ui.label(
+                                RichText::new(format!("HTTP {}", resp.status))
+                                    .size(11.5)
+                                    .color(TEXT_DIM),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        let shown = resp.fault.clone().unwrap_or_else(|| resp.body_xml.clone());
+                        egui::Frame::new()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(
+                                1.0,
+                                if resp.fault.is_some() {
+                                    tint(ERR, 90)
+                                } else {
+                                    BORDER
+                                },
+                            ))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ScrollArea::vertical()
+                                    .id_salt("soap-resp")
+                                    .max_height(170.0)
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&shown)
+                                                    .font(FontId::new(11.5, FontFamily::Monospace))
+                                                    .color(if resp.fault.is_some() {
+                                                        ERR
+                                                    } else {
+                                                        TEXT
+                                                    }),
+                                            )
+                                            .selectable(true),
+                                        );
+                                    });
+                            });
+                        if !resp.attachments.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(format!("ATTACHMENTS ({})", resp.attachments.len()))
+                                    .font(FontId::new(10.5, semibold_family()))
+                                    .color(TEXT_FAINT),
+                            );
+                            for (i, att) in resp.attachments.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    let ct = if att.content_type.is_empty() {
+                                        "application/octet-stream"
+                                    } else {
+                                        att.content_type.as_str()
+                                    };
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "cid:{} · {} · {} bytes",
+                                            if att.cid.is_empty() {
+                                                "(none)"
+                                            } else {
+                                                att.cid.as_str()
+                                            },
+                                            ct,
+                                            att.bytes.len()
+                                        ))
+                                        .font(FontId::new(11.0, FontFamily::Monospace))
+                                        .color(TEXT_DIM),
+                                    );
+                                    if secondary_button(ui, "Save", true).clicked() {
+                                        save_att = Some(i);
+                                    }
+                                });
+                            }
+                            if let Some(note) = &saved_note {
+                                ui.label(RichText::new(note).size(11.0).color(TEXT_FAINT));
+                            }
+                        }
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("SOAP 1.1: text/xml + quoted SOAPAction header. SOAP 1.2 bindings detected in the WSDL switch to application/soap+xml (action in Content-Type per spec). Faults are extracted with faultcode/faultstring. MTOM/XOP multipart/related responses expose attachments; outgoing MTOM accepts one base64 attachment.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    (do_load, do_build, do_send, close, save_att)
+                });
+                let (do_load, do_build, do_send, close, save_att) = res;
+                if do_load {
+                    match apiforge::soap::fetch_text(&url, 10)
+                        .and_then(|x| apiforge::soap::parse_wsdl(&x))
+                    {
+                        Ok(svc) => {
+                            service = Some(svc);
+                            selected = 0;
+                            error = None;
+                            envelope = None;
+                            response = None;
+                            call_error = None;
+                            saved_note = None;
+                        }
+                        Err(e) => {
+                            service = None;
+                            error = Some(e);
+                        }
+                    }
+                }
+                if let Some(i) = save_att {
+                    if let Some(att) = response.as_ref().and_then(|r| r.attachments.get(i)) {
+                        match apiforge::http::save_bytes_to_downloads(
+                            &att.bytes,
+                            Some(&att.content_type),
+                        ) {
+                            Ok(p) => saved_note = Some(format!("Saved to {}", p.display())),
+                            Err(e) => call_error = Some(format!("Save failed: {e}")),
+                        }
+                    }
+                }
+                if do_build || do_send {
+                    call_error = None;
+                    response = None;
+                    saved_note = None;
+                    let security = if wss_enabled {
+                        Some(apiforge::soap::WsSecurity {
+                            username: wss_username.clone(),
+                            password: wss_password.clone(),
+                            password_type: if wss_digest {
+                                apiforge::soap::PasswordType::PasswordDigest
+                            } else {
+                                apiforge::soap::PasswordType::PasswordText
+                            },
+                        })
+                    } else {
+                        None
+                    };
+                    match &service {
+                        Some(svc) => match svc.operations.get(selected) {
+                            Some(op) => match apiforge::soap::build_envelope_with_options(
+                                &svc.target_ns,
+                                &op.name,
+                                &params,
+                                op.soap12,
+                                security.as_ref(),
+                                "",
+                            ) {
+                                Ok(env) => {
+                                    envelope = Some(env.clone());
+                                    if do_send {
+                                        let sent = if mtom_b64.trim().is_empty() {
+                                            apiforge::soap::send_soap(
+                                                &svc.endpoint,
+                                                &op.soap_action,
+                                                &env,
+                                                op.soap12,
+                                                20,
+                                            )
+                                        } else {
+                                            match auth::base64_decode(mtom_b64.trim()) {
+                                                Some(bytes) => {
+                                                    let attachment =
+                                                        apiforge::soap::SoapAttachment {
+                                                            cid: "attachment1@apiforge".into(),
+                                                            content_type: if mtom_ct
+                                                                .trim()
+                                                                .is_empty()
+                                                            {
+                                                                "application/octet-stream".into()
+                                                            } else {
+                                                                mtom_ct.trim().to_string()
+                                                            },
+                                                            bytes,
+                                                        };
+                                                    apiforge::soap::send_soap_mtom(
+                                                        &svc.endpoint,
+                                                        &op.soap_action,
+                                                        &env,
+                                                        op.soap12,
+                                                        20,
+                                                        &attachment,
+                                                    )
+                                                }
+                                                None => {
+                                                    Err("MTOM attachment is not valid base64"
+                                                        .into())
+                                                }
+                                            }
+                                        };
+                                        match sent {
+                                            Ok(r) => response = Some(r),
+                                            Err(e) => call_error = Some(e),
+                                        }
+                                    }
+                                }
+                                Err(e) => call_error = Some(e),
+                            },
+                            None => call_error = Some("Select an operation first".into()),
+                        },
+                        None => call_error = Some("Load a WSDL first".into()),
+                    }
+                }
+                if closed || close {
+                } else {
+                    self.modal = Some(Modal::Soap {
+                        url,
+                        service,
+                        error,
+                        selected,
+                        params,
+                        envelope,
+                        response,
+                        call_error,
+                        wss_enabled,
+                        wss_username,
+                        wss_password,
+                        wss_digest,
+                        mtom_b64,
+                        mtom_ct,
+                        saved_note,
+                    });
+                }
+            }
+            Modal::GqlSub {
+                mut url,
+                mut query,
+                mut variables,
+                mut client,
+                mut status,
+                mut failed,
+                mut log,
+            } => {
+                let _do_connect = false;
+                let _do_stop = false;
+                let _close = false;
+                let _clear = false;
+                if let Some(c) = client.as_mut() {
+                    match c.poll() {
+                        Ok(evs) => {
+                            let mut ended = false;
+                            for ev in evs {
+                                match ev {
+                                    apiforge::gqlws::GqlWsEvent::Next(s) => {
+                                        log.push(("next".into(), s))
+                                    }
+                                    apiforge::gqlws::GqlWsEvent::Error(s) => {
+                                        log.push(("error".into(), s));
+                                        failed = true;
+                                        status = "Subscription error".into();
+                                    }
+                                    apiforge::gqlws::GqlWsEvent::Complete => {
+                                        log.push((
+                                            "sys".into(),
+                                            "complete · subscription ended".into(),
+                                        ));
+                                        status = "Complete".into();
+                                        ended = true;
+                                    }
+                                    apiforge::gqlws::GqlWsEvent::Other(o) => {
+                                        log.push(("sys".into(), o))
+                                    }
+                                }
+                            }
+                            if ended {
+                                if let Some(mut c) = client.take() {
+                                    c.close();
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            failed = true;
+                            status = e;
+                            if let Some(mut c) = client.take() {
+                                c.close();
+                            }
+                        }
+                    }
+                    if log.len() > 300 {
+                        let n = log.len() - 300;
+                        log.drain(0..n);
+                    }
+                    if client.is_some() {
+                        ctx.request_repaint_after(std::time::Duration::from_millis(120));
+                    }
+                }
+                let (res, closed) = modal_window(ctx, "GraphQL subscriptions", 760.0, |ui| {
+                    let mut do_connect = false;
+                    let mut do_stop = false;
+                    let mut close = false;
+                    let mut clear = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "ENDPOINT");
+                        let w = (ui.available_width() - 140.0).max(200.0);
+                        text_input(
+                            ui,
+                            &mut url,
+                            "http://localhost:4000/graphql (http→ws, https→wss)",
+                            false,
+                            Some(w),
+                        );
+                        if client.is_none() {
+                            if brand_button(
+                                ui,
+                                "Connect & Subscribe",
+                                !url.trim().is_empty() && !query.trim().is_empty(),
+                            )
+                            .clicked()
+                            {
+                                do_connect = true;
+                            }
+                        } else {
+                            if secondary_button(ui, "Stop", true).clicked() {
+                                do_stop = true;
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "VARIABLES");
+                        let w = (ui.available_width() - 150.0).max(200.0);
+                        text_input(ui, &mut variables, "{\"id\": 1}", false, Some(w));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                            if client.is_none()
+                                && !log.is_empty()
+                                && ghost_button(ui, "Clear", true).clicked()
+                            {
+                                clear = true;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("SUBSCRIBE QUERY")
+                            .font(FontId::new(10.5, semibold_family()))
+                            .color(TEXT_FAINT),
+                    );
+                    let w = ui.available_width();
+                    text_input(ui, &mut query, "subscription { tick }", true, Some(w));
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if client.is_some() {
+                            ui.add(egui::Spinner::new().size(13.0).color(ACCENT));
+                        }
+                        chip(
+                            ui,
+                            if client.is_some() {
+                                "LIVE"
+                            } else if failed {
+                                "ERROR"
+                            } else {
+                                "IDLE"
+                            },
+                            if failed {
+                                ERR
+                            } else if client.is_some() {
+                                OK
+                            } else {
+                                TEXT_DIM
+                            },
+                        );
+                        ui.label(RichText::new(&status).size(12.0).color(if failed {
+                            ERR
+                        } else {
+                            TEXT_DIM
+                        }));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("{} events", log.len()))
+                                    .size(11.0)
+                                    .color(TEXT_FAINT),
+                            );
+                        });
+                    });
+                    ui.add_space(6.0);
+                    egui::Frame::new()
+                        .fill(BG_INPUT)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .corner_radius(CornerRadius::same(9))
+                        .inner_margin(Margin::same(10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ScrollArea::vertical()
+                                .id_salt("gqlsub-log")
+                                .max_height(300.0)
+                                .min_scrolled_height(300.0)
+                                .auto_shrink([false, false])
+                                .stick_to_bottom(true)
+                                .show(ui, |ui| {
+                                    if log.is_empty() {
+                                        ui.label(RichText::new("Connect to start a subscription — data payloads stream here.").size(12.0).color(TEXT_FAINT));
+                                    }
+                                    for (kind, line) in &log {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(line)
+                                                    .font(FontId::new(12.0, FontFamily::Monospace))
+                                                    .color(if kind == "error" { ERR } else { TEXT }),
+                                            )
+                                            .selectable(true),
+                                        );
+                                    }
+                                });
+                        });
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Uses the graphql-transport-ws protocol: connection_init → connection_ack, then subscribe with JSON variables; next/error/complete payloads stream into the log. Ping frames are answered with pong.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    (do_connect, do_stop, clear, close)
+                });
+                let (do_connect, do_stop, clear, close) = res;
+                if do_connect {
+                    match apiforge::gqlws::GqlWsClient::connect(&url, &[]) {
+                        Ok(mut c) => match c.subscribe(&query, &variables) {
+                            Ok(()) => {
+                                client = Some(c);
+                                status = "Subscribed · waiting for events".into();
+                                failed = false;
+                            }
+                            Err(e) => {
+                                c.close();
+                                status = e;
+                                failed = true;
+                            }
+                        },
+                        Err(e) => {
+                            status = e;
+                            failed = true;
+                        }
+                    }
+                }
+                if do_stop {
+                    if let Some(mut c) = client.take() {
+                        c.close();
+                    }
+                    log.push(("sys".into(), "Stopped by user".into()));
+                    status = "Stopped".into();
+                }
+                if clear {
+                    log.clear();
+                }
+                if closed || close {
+                    if let Some(mut c) = client.take() {
+                        c.close();
+                    }
+                } else {
+                    self.modal = Some(Modal::GqlSub {
+                        url,
+                        query,
+                        variables,
+                        client,
+                        status,
+                        failed,
+                        log,
+                    });
+                }
+            }
+            Modal::Grpc {
+                mut target,
+                schema,
+                error,
+                mut selected,
+                mut request_json,
+                mut metadata,
+                mut proto_source,
+                reply,
+                call_error,
+            } => {
+                let (res, closed) = modal_window(ctx, "gRPC", 760.0, |ui| {
+                    let mut connect = false;
+                    let mut load_proto = false;
+                    let mut invoke = false;
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "SERVER");
+                        let w = (ui.available_width() - 190.0).max(160.0);
+                        text_input(
+                            ui,
+                            &mut target,
+                            "http://localhost:50051 or https://host:443",
+                            true,
+                            Some(w),
+                        );
+                        if brand_button(ui, "Reflect", !target.trim().is_empty()).clicked() {
+                            connect = true;
+                        }
+                        if ghost_button(ui, "Close", true).clicked() {
+                            close = true;
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "METADATA");
+                        let w = (ui.available_width() - 8.0).max(160.0);
+                        text_input(ui, &mut metadata, "x-api-key: abc , authorization: Bearer …  (sent as gRPC metadata; also used for reflection)", true, Some(w));
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "PROTO");
+                        ui.label(
+                            RichText::new(
+                                ".proto source (compiled locally — no reflection needed)",
+                            )
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if secondary_button(ui, "Load .proto", !proto_source.trim().is_empty())
+                                .clicked()
+                            {
+                                load_proto = true;
+                            }
+                        });
+                    });
+                    let pw = ui.available_width();
+                    text_input(
+                        ui,
+                        &mut proto_source,
+                        "syntax = \"proto3\";\npackage demo;\nservice Echo { rpc Say (Msg) returns (Msg); }\nmessage Msg { string text = 1; }",
+                        true,
+                        Some(pw),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Uses gRPC server reflection (v1, falls back to v1alpha) — or paste .proto source above and Load .proto to compile descriptors locally (services, methods, request templates). Unary and streaming calls with JSON request/response via dynamic protobuf descriptors.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    if let Some(err) = &error {
+                        ui.add_space(8.0);
+                        egui::Frame::new()
+                            .fill(tint(ERR, 18))
+                            .stroke(Stroke::new(1.0, tint(ERR, 100)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new(err).size(12.0).color(ERR));
+                            });
+                    }
+                    if let Some(sch) = &schema {
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            section_label(ui, "METHODS");
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} services · {} methods · schema from {}",
+                                    sch.services.len(),
+                                    sch.methods.len(),
+                                    truncate_modal(&sch.target, 40)
+                                ))
+                                .size(11.0)
+                                .color(TEXT_FAINT),
+                            );
+                        });
+                        ui.add_space(4.0);
+                        ScrollArea::vertical()
+                            .id_salt("grpc-methods")
+                            .max_height(150.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for (i, m) in sch.methods.iter().enumerate() {
+                                    let label = format!(
+                                        "{} · {}   ({} → {})  {}",
+                                        m.service,
+                                        m.name,
+                                        m.input_type,
+                                        m.output_type,
+                                        if m.streaming() {
+                                            format!("[{}]", m.kind_label())
+                                        } else {
+                                            String::new()
+                                        }
+                                    );
+                                    if ui
+                                        .selectable_label(
+                                            selected == i,
+                                            RichText::new(label).size(12.0).color(
+                                                if m.streaming() { TEXT_FAINT } else { TEXT },
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        selected = i;
+                                        request_json = m.request_template();
+                                    }
+                                }
+                            });
+                        ui.add_space(8.0);
+                        if let Some(m) = sch.methods.get(selected) {
+                            if m.client_streaming {
+                                ui.label(
+                                    RichText::new(format!("{} is a {} method — send a JSON array of request messages (one per element). Responses are listed as replies.", m.name, m.kind_label()))
+                                        .size(11.0)
+                                        .color(WARN),
+                                );
+                                ui.add_space(4.0);
+                            } else if m.server_streaming {
+                                ui.label(
+                                    RichText::new(format!("{} is a {} method — one JSON request message, all streamed replies are collected.", m.name, m.kind_label()))
+                                        .size(11.0)
+                                        .color(TEXT_FAINT),
+                                );
+                                ui.add_space(4.0);
+                            }
+                            ui.horizontal(|ui| {
+                                section_label(ui, "REQUEST JSON");
+                                ui.label(
+                                    RichText::new(format!("({})", m.input_type))
+                                        .size(11.0)
+                                        .color(TEXT_FAINT),
+                                );
+                            });
+                            ui.add_space(4.0);
+                            code_editor(ui, &mut request_json, "{}", 6);
+                            ui.add_space(8.0);
+                            ui.horizontal(|ui| {
+                                let can_call = !request_json.trim().is_empty();
+                                if brand_button(ui, "Invoke", can_call).clicked() {
+                                    invoke = true;
+                                }
+                                ui.label(
+                                    RichText::new(m.path.clone())
+                                        .font(FontId::new(11.0, FontFamily::Monospace))
+                                        .color(TEXT_FAINT),
+                                );
+                            });
+                            ui.add_space(8.0);
+                            if let Some(r) = &reply {
+                                ui.horizontal(|ui| {
+                                    chip(ui, "OK", OK);
+                                    ui.label(
+                                        RichText::new(format!("{} ms", r.duration_ms))
+                                            .size(11.5)
+                                            .color(TEXT_FAINT),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if secondary_button(ui, "Copy JSON", true).clicked() {
+                                            ui.ctx().copy_text(r.json.clone());
+                                        }
+                                    });
+                                });
+                                ui.add_space(4.0);
+                                let mut disp = r.json.clone();
+                                ScrollArea::vertical()
+                                    .id_salt("grpc-reply")
+                                    .max_height(240.0)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        code_editor(ui, &mut disp, "", 8);
+                                    });
+                            }
+                            if let Some(e) = &call_error {
+                                egui::Frame::new()
+                                    .fill(tint(ERR, 18))
+                                    .stroke(Stroke::new(1.0, tint(ERR, 100)))
+                                    .corner_radius(CornerRadius::same(8))
+                                    .inner_margin(Margin::same(10))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        ui.label(
+                                            RichText::new(format!("Call failed: {e}"))
+                                                .size(12.0)
+                                                .color(ERR),
+                                        );
+                                    });
+                            }
+                        }
+                    } else if error.is_none() {
+                        ui.add_space(10.0);
+                        ui.label(RichText::new("Enter a server address and click Reflect to discover services and methods.").size(12.0).color(TEXT_DIM));
+                    }
+                    (connect, load_proto, invoke, close)
+                });
+                let (connect, load_proto, invoke, close) = res;
+                let mut schema = schema;
+                let mut error = error;
+                let mut reply = reply;
+                let mut call_error = call_error;
+                let mut selected = selected;
+                if connect {
+                    let md = apiforge::grpc::parse_metadata(&metadata);
+                    match apiforge::grpc::fetch_schema(&target, &md) {
+                        Ok(sch) => {
+                            selected = 0;
+                            request_json = sch
+                                .methods
+                                .get(selected)
+                                .map(|m| m.request_template())
+                                .unwrap_or_else(|| "{}".into());
+                            schema = Some(sch);
+                            error = None;
+                            reply = None;
+                            call_error = None;
+                            self.grpc_target = target.clone();
+                        }
+                        Err(e) => {
+                            schema = None;
+                            error = Some(e);
+                            reply = None;
+                            call_error = None;
+                        }
+                    }
+                } else if load_proto {
+                    match apiforge::grpc::fetch_schema_from_proto(&target, &proto_source) {
+                        Ok(sch) => {
+                            selected = 0;
+                            request_json = sch
+                                .methods
+                                .get(selected)
+                                .map(|m| m.request_template())
+                                .unwrap_or_else(|| "{}".into());
+                            schema = Some(sch);
+                            error = None;
+                            reply = None;
+                            call_error = None;
+                            self.grpc_target = target.clone();
+                        }
+                        Err(e) => {
+                            schema = None;
+                            error = Some(e);
+                            reply = None;
+                            call_error = None;
+                        }
+                    }
+                } else if invoke {
+                    if let Some(sch) = &schema {
+                        if let Some(m) = sch.methods.get(selected) {
+                            let md = apiforge::grpc::parse_metadata(&metadata);
+                            match apiforge::grpc::invoke_unary(sch, &m.path, &request_json, &md) {
+                                Ok(r) => {
+                                    reply = Some(r);
+                                    call_error = None;
+                                }
+                                Err(e) => {
+                                    call_error = Some(e);
+                                    reply = None;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !closed && !close {
+                    self.modal = Some(Modal::Grpc {
+                        target,
+                        schema,
+                        error,
+                        selected,
+                        request_json,
+                        metadata,
+                        proto_source,
+                        reply,
+                        call_error,
+                    });
+                }
+            }
+            Modal::Graphql {
+                tab_idx,
+                schema,
+                text,
+                error,
+                mut view,
+            } => {
+                let endpoint = self
+                    .tabs
+                    .get(tab_idx)
+                    .map(|t| {
+                        let col = t.linked.as_ref().map(|(c, _)| c.as_str());
+                        self.store.var_bag_for(col).resolve(&t.spec.url)
+                    })
+                    .unwrap_or_default();
+                let schema_text = schema
+                    .as_ref()
+                    .map(graphql::schema_to_text)
+                    .unwrap_or_default();
+                let (res, closed) = modal_window(ctx, "GraphQL introspection", 780.0, |ui| {
+                    let mut rerun = false;
+                    let mut close = false;
+                    let mut insert: Option<(bool, String)> = None;
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("ENDPOINT")
+                                .font(FontId::new(10.5, semibold_family()))
+                                .color(TEXT_FAINT),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(truncate_modal(&endpoint, 56))
+                                    .font(FontId::new(12.0, FontFamily::Monospace))
+                                    .color(TEXT_DIM),
+                            )
+                            .truncate(),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                            if secondary_button(ui, "Re-run", true).clicked() {
+                                rerun = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    if let Some(err) = &error {
+                        egui::Frame::new()
+                            .fill(tint(ERR, 18))
+                            .stroke(Stroke::new(1.0, tint(ERR, 100)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new(err).size(12.0).color(ERR));
+                            });
+                        if !text.trim().is_empty() {
+                            ui.add_space(6.0);
+                            let mut disp = text.clone();
+                            ScrollArea::vertical()
+                                .id_salt("gql-err-body")
+                                .max_height(180.0)
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    code_editor(ui, &mut disp, "", 6);
+                                });
+                        }
+                    }
+                    if let Some(s) = &schema {
+                        ui.horizontal(|ui| {
+                            if tab_button(
+                                ui,
+                                "Operations",
+                                Some(s.queries.len() + s.mutations.len()),
+                                view == 0,
+                                ACCENT,
+                            )
+                            .clicked()
+                            {
+                                view = 0;
+                            }
+                            if tab_button(ui, "Schema", Some(s.kinds.len()), view == 1, ACCENT)
+                                .clicked()
+                            {
+                                view = 1;
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} queries · {} mutations · {} types",
+                                        s.queries.len(),
+                                        s.mutations.len(),
+                                        s.kinds.len()
+                                    ))
+                                    .size(11.0)
+                                    .color(TEXT_FAINT),
+                                );
+                            });
+                        });
+                        ui.add_space(6.0);
+                        if view == 0 {
+                            ScrollArea::vertical()
+                                .id_salt("gql-ops")
+                                .max_height(420.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    for (list, is_mut, title) in [
+                                        (&s.queries, false, "QUERIES"),
+                                        (&s.mutations, true, "MUTATIONS"),
+                                    ] {
+                                        if list.is_empty() {
+                                            continue;
+                                        }
+                                        section_label(ui, title);
+                                        ui.add_space(4.0);
+                                        for f in list {
+                                            egui::Frame::new()
+                                                .fill(BG_INPUT)
+                                                .stroke(Stroke::new(1.0, BORDER))
+                                                .corner_radius(CornerRadius::same(8))
+                                                .inner_margin(Margin::symmetric(10, 7))
+                                                .show(ui, |ui| {
+                                                    ui.set_width(ui.available_width());
+                                                    ui.horizontal(|ui| {
+                                                        ui.label(
+                                                            RichText::new(&f.name)
+                                                                .font(FontId::new(
+                                                                    12.5,
+                                                                    FontFamily::Name(
+                                                                        "mono-medium".into(),
+                                                                    ),
+                                                                ))
+                                                                .color(if is_mut {
+                                                                    WARN
+                                                                } else {
+                                                                    INFO
+                                                                }),
+                                                        );
+                                                        let args = if f.args.is_empty() {
+                                                            "()".to_string()
+                                                        } else {
+                                                            format!(
+                                                                "({})",
+                                                                f.args
+                                                                    .iter()
+                                                                    .map(|a| format!(
+                                                                        "{}: {}",
+                                                                        a.name, a.type_name
+                                                                    ))
+                                                                    .collect::<Vec<_>>()
+                                                                    .join(", ")
+                                                            )
+                                                        };
+                                                        ui.label(
+                                                            RichText::new(args)
+                                                                .font(FontId::new(
+                                                                    11.5,
+                                                                    FontFamily::Monospace,
+                                                                ))
+                                                                .color(TEXT_DIM),
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(format!(
+                                                                "→ {}",
+                                                                f.type_name
+                                                            ))
+                                                            .font(FontId::new(
+                                                                11.5,
+                                                                FontFamily::Monospace,
+                                                            ))
+                                                            .color(TEXT),
+                                                        );
+                                                        ui.with_layout(
+                                                            Layout::right_to_left(Align::Center),
+                                                            |ui| {
+                                                                if secondary_button(
+                                                                    ui, "+ Insert", true,
+                                                                )
+                                                                .clicked()
+                                                                {
+                                                                    insert = Some((
+                                                                        is_mut,
+                                                                        f.name.clone(),
+                                                                    ));
+                                                                }
+                                                            },
+                                                        );
+                                                    });
+                                                    if !f.description.is_empty() {
+                                                        ui.label(
+                                                            RichText::new(&f.description)
+                                                                .size(11.0)
+                                                                .color(TEXT_FAINT),
+                                                        );
+                                                    }
+                                                });
+                                            ui.add_space(4.0);
+                                        }
+                                        ui.add_space(4.0);
+                                    }
+                                });
+                        } else {
+                            ui.horizontal(|ui| {
+                                if secondary_button(ui, "Copy schema text", true).clicked() {
+                                    ui.ctx().copy_text(schema_text.clone());
+                                }
+                            });
+                            ui.add_space(6.0);
+                            let mut disp = schema_text.clone();
+                            ScrollArea::vertical()
+                                .id_salt("gql-schema")
+                                .max_height(440.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    code_editor(ui, &mut disp, "", 20);
+                                });
+                        }
+                    } else if error.is_none() {
+                        ui.label(
+                            RichText::new("Introspection returned no schema.")
+                                .size(12.0)
+                                .color(TEXT_FAINT),
+                        );
+                    }
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Uses this tab's URL, headers and auth (resolved with the active environment). Insert replaces the Query/Variables editors with the generated operation and runs on Send.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    (rerun, insert, close)
+                });
+                let (rerun, insert, close) = res;
+                if let Some((is_mut, name)) = insert {
+                    self.insert_graphql_operation(tab_idx, is_mut, &name);
+                } else if rerun {
+                    self.open_graphql_modal(tab_idx);
+                } else if !closed && !close {
+                    self.modal = Some(Modal::Graphql {
+                        tab_idx,
+                        schema,
+                        text,
+                        error,
+                        view,
+                    });
+                }
+            }
+            Modal::WorkspaceShare {
+                mut export_json,
+                share_link,
+                mut import_text,
+                mut error,
+                mut relays,
+                mut encrypt_to,
+                mut nostr_link,
+                mut nostr_msg,
+                mut delete_armed,
+            } => {
+                let (res, closed) = modal_window(ctx, "Share / Import workspace", 720.0, |ui| {
+                    let mut do_import = false;
+                    let mut do_publish = false;
+                    let mut do_delete = false;
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "SHARE");
+                        ui.label(RichText::new("Portable bundle of the active workspace — share it however you like (clipboard, chat, file).").size(11.0).color(TEXT_FAINT));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ghost_button(ui, "Close", true).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if secondary_button(ui, "Copy share link", true).clicked() {
+                            ui.ctx().copy_text(share_link.clone());
+                        }
+                        if secondary_button(ui, "Copy bundle JSON", true).clicked() {
+                            ui.ctx().copy_text(export_json.clone());
+                        }
+                        ui.label(
+                            RichText::new(format!(
+                                "{} chars link · {} chars JSON",
+                                share_link.len(),
+                                export_json.len()
+                            ))
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("SHARE LINK")
+                            .font(FontId::new(10.5, semibold_family()))
+                            .color(TEXT_FAINT),
+                    );
+                    let mut link_view = share_link.clone();
+                    text_input(ui, &mut link_view, "", false, Some(ui.available_width()));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("BUNDLE JSON (collections, environments, variables, scripts, history, settings)").font(FontId::new(10.5, semibold_family())).color(TEXT_FAINT));
+                    let w = ui.available_width();
+                    ScrollArea::vertical()
+                        .id_salt("ws-export-json")
+                        .max_height(150.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            text_input(ui, &mut export_json, "", true, Some(w));
+                        });
+                    ui.add_space(10.0);
+                    ui.label(
+                        RichText::new(
+                            "NOSTR — share via public relays (kind 30078 event; no server needed)",
+                        )
+                        .font(FontId::new(10.5, semibold_family()))
+                        .color(TEXT_FAINT),
+                    );
+                    ui.add_space(3.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "RELAYS");
+                        let w = (ui.available_width() - 190.0).max(160.0);
+                        text_input(
+                            ui,
+                            &mut relays,
+                            "wss://relay.damus.io, wss://nos.lol",
+                            false,
+                            Some(w),
+                        );
+                        if brand_button(ui, "Publish to Nostr", true).clicked() {
+                            do_publish = true;
+                        }
+                        if !nostr_link.is_empty()
+                            && secondary_button(ui, "Copy Nostr link", true).clicked()
+                        {
+                            ui.ctx().copy_text(nostr_link.clone());
+                        }
+                    });
+                    ui.add_space(3.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "ENCRYPT TO");
+                        let w = (ui.available_width() - 8.0).max(180.0);
+                        text_input(
+                            ui,
+                            &mut encrypt_to,
+                            "recipient x-only pubkey hex (NIP-44) — leave empty for a public plaintext bundle",
+                            false,
+                            Some(w),
+                        );
+                    });
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new("With a recipient pubkey the bundle is NIP-44 v2 encrypted (ECDH secp256k1 → HKDF-SHA256 → ChaCha20 → HMAC-SHA256) before signing; the recipient imports the link with their own local Nostr identity key. Empty = public plaintext.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    if !nostr_link.is_empty() {
+                        let mut link_copy = nostr_link.clone();
+                        ui.add_space(3.0);
+                        text_input(ui, &mut link_copy, "", false, Some(ui.available_width()));
+                        ui.add_space(3.0);
+                        ui.horizontal(|ui| {
+                            let label = if delete_armed {
+                                "Confirm delete from Nostr"
+                            } else {
+                                "Delete from Nostr"
+                            };
+                            let clicked = if delete_armed {
+                                let btn = egui::Button::new(
+                                    RichText::new(label)
+                                        .font(FontId::new(12.5, semibold_family()))
+                                        .color(Color32::WHITE),
+                                )
+                                .fill(ERR)
+                                .corner_radius(CornerRadius::same(8))
+                                .min_size(egui::vec2(86.0, 32.0));
+                                ui.add(btn).clicked()
+                            } else {
+                                secondary_button(ui, label, true).clicked()
+                            };
+                            if clicked {
+                                do_delete = true;
+                            }
+                            ui.label(
+                                RichText::new("Publishes a NIP-09 kind 5 deletion request for this event to the relays above.")
+                                    .size(11.0)
+                                    .color(TEXT_FAINT),
+                            );
+                        });
+                    }
+                    if !nostr_msg.is_empty() {
+                        let color = if nostr_msg.starts_with("Publish failed")
+                            || nostr_msg.starts_with("Delete failed")
+                            || nostr_msg.starts_with("Could not")
+                        {
+                            ERR
+                        } else if nostr_msg.starts_with("Click") {
+                            ACCENT
+                        } else {
+                            OK
+                        };
+                        ui.label(RichText::new(&nostr_msg).size(11.0).color(color));
+                    }
+                    ui.add_space(10.0);
+                    ui.label(RichText::new("IMPORT (paste a bundle JSON, apiforge://share/workspace/<base64>, or apiforge://nostr/<event-id-or-nevent>?relays=… link)").font(FontId::new(10.5, semibold_family())).color(TEXT_FAINT));
+                    let w = ui.available_width();
+                    text_input(
+                        ui,
+                        &mut import_text,
+                        "Paste bundle JSON or share link here…",
+                        true,
+                        Some(w),
+                    );
+                    ui.add_space(6.0);
+                    if brand_button(
+                        ui,
+                        "Import as new workspace",
+                        !import_text.trim().is_empty(),
+                    )
+                    .clicked()
+                    {
+                        do_import = true;
+                    }
+                    if let Some(err) = &error {
+                        ui.add_space(6.0);
+                        egui::Frame::new()
+                            .fill(tint(ERR, 18))
+                            .stroke(Stroke::new(1.0, tint(ERR, 90)))
+                            .corner_radius(CornerRadius::same(9))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(RichText::new(err).size(12.0).color(ERR));
+                            });
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Import always creates a new workspace (never overwrites an existing one) and switches to it; the imported data is stored in its own local JSON file. Nothing is uploaded — the bundle is plain JSON / base64.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    (do_publish, do_import, do_delete, close)
+                });
+                let (do_publish, do_import, do_delete, close) = res;
+                let mut imported = false;
+                if do_publish {
+                    match self.publish_workspace_to_nostr(&relays, &encrypt_to) {
+                        Ok(link) => {
+                            let (event_id, published_relays) =
+                                apiforge::nostr::parse_share_link(&link).unwrap_or_default();
+                            nostr_msg = format!(
+                                "Published{} · {} relay(s) accepted · event {}",
+                                if encrypt_to.trim().is_empty() {
+                                    ""
+                                } else {
+                                    " (NIP-44 encrypted)"
+                                },
+                                published_relays.len(),
+                                event_id
+                            );
+                            nostr_link = link;
+                            delete_armed = false;
+                            error = None;
+                            self.toast(
+                                if encrypt_to.trim().is_empty() {
+                                    "Workspace bundle published to Nostr"
+                                } else {
+                                    "Workspace bundle published to Nostr (NIP-44 encrypted)"
+                                },
+                                ToastKind::Ok,
+                            );
+                        }
+                        Err(e) => {
+                            nostr_link.clear();
+                            delete_armed = false;
+                            nostr_msg = format!("Publish failed: {e}");
+                        }
+                    }
+                }
+                if do_delete {
+                    if !delete_armed {
+                        delete_armed = true;
+                        nostr_msg =
+                            "Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request."
+                                .into();
+                    } else {
+                        delete_armed = false;
+                        match apiforge::nostr::parse_share_link(&nostr_link) {
+                            Ok((event_id, _)) => {
+                                match self.delete_workspace_from_nostr(&relays, &event_id) {
+                                    Ok(n) => {
+                                        nostr_msg = format!(
+                                            "Deletion request published · {n} relay(s) accepted · event {event_id}"
+                                        );
+                                        nostr_link.clear();
+                                        self.toast(
+                                            "Nostr deletion request published",
+                                            ToastKind::Ok,
+                                        );
+                                    }
+                                    Err(e) => {
+                                        nostr_msg = format!("Delete failed: {e}");
+                                        self.toast("Nostr deletion request failed", ToastKind::Err);
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                nostr_msg = format!("Delete failed: {e}");
+                            }
+                        }
+                    }
+                }
+                if do_import {
+                    match self.import_workspace_bundle(&import_text) {
+                        Ok(name) => {
+                            imported = true;
+                            self.toast(format!("Workspace \"{name}\" imported"), ToastKind::Ok);
+                        }
+                        Err(e) => error = Some(e),
+                    }
+                }
+                if !imported && !closed && !close {
+                    self.modal = Some(Modal::WorkspaceShare {
+                        export_json,
+                        share_link,
+                        import_text,
+                        error,
+                        relays,
+                        encrypt_to,
+                        nostr_link,
+                        nostr_msg,
+                        delete_armed,
+                    });
+                }
+            }
+            Modal::NewWorkspace { mut name } => {
+                let (res, closed) = modal_window(ctx, "New workspace", 390.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(
+                        ui,
+                        &mut name,
+                        "Client work",
+                        false,
+                        Some(ui.available_width()),
+                    );
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("Each workspace has its own collections, environments, history and settings (its own JSON file on this machine). Unlimited and free.")
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                    );
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    self.create_workspace(&name);
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::NewWorkspace { name });
+                }
+            }
+            Modal::RenameWorkspace { mut name } => {
+                let (res, closed) = modal_window(ctx, "Rename workspace", 390.0, |ui| {
+                    let mut submit = false;
+                    let mut cancel = false;
+                    row_label(ui, "NAME");
+                    ui.add_space(3.0);
+                    let r = text_input(
+                        ui,
+                        &mut name,
+                        "Workspace name",
+                        false,
+                        Some(ui.available_width()),
+                    );
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        if brand_button(ui, "Rename", !name.trim().is_empty()).clicked() {
+                            submit = true;
+                        }
+                        if secondary_button(ui, "Cancel", true).clicked() {
+                            cancel = true;
+                        }
+                    });
+                    (submit, cancel)
+                });
+                let (submit, cancel) = res;
+                if submit && !name.trim().is_empty() {
+                    self.rename_workspace(&name);
+                } else if !closed && !cancel {
+                    self.modal = Some(Modal::RenameWorkspace { name });
+                }
+            }
+        }
+    }
+
+    /// WebSocket modal content: URL bar, connect/disconnect, live message log, send box.
+    fn ws_modal_ui(&mut self, ui: &mut Ui) -> (bool, bool, bool, bool) {
+        let mut connect = false;
+        let mut disconnect = false;
+        let mut send = false;
+        let mut close = false;
+        ui.label(
+            RichText::new("Connect to a ws:// or wss:// endpoint, then send text frames. Incoming and outgoing messages are listed below (last 400).")
+                .size(11.5)
+                .color(TEXT_FAINT),
+        );
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 230.0).max(180.0);
+            let resp = text_input(
+                ui,
+                &mut self.ws.url,
+                "wss://echo.websocket.events",
+                true,
+                Some(w),
+            );
+            if resp.lost_focus()
+                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                && !self.ws.connected
+            {
+                connect = true;
+            }
+            if self.ws.connected {
+                if secondary_button(ui, "Disconnect", true).clicked() {
+                    disconnect = true;
+                }
+                chip(ui, "CONNECTED", OK);
+            } else {
+                if brand_button(ui, "Connect", !self.ws.url.trim().is_empty()).clicked() {
+                    connect = true;
+                }
+                chip(ui, "OFFLINE", TEXT_FAINT);
+            }
+            if ghost_button(ui, "Close", true).clicked() {
+                close = true;
+            }
+        });
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("Status: {}", self.ws.status))
+                    .size(11.5)
+                    .color(if self.ws.connected { OK } else { TEXT_DIM }),
+            );
+            if !self.ws.log.is_empty() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ghost_button(ui, "Clear log", true).clicked() {
+                        self.ws.log.clear();
+                    }
+                });
+            }
+        });
+        ui.add_space(6.0);
+        egui::Frame::new()
+            .fill(BG_INPUT)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(CornerRadius::same(9))
+            .inner_margin(Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ScrollArea::vertical()
+                    .id_salt("ws-log")
+                    .max_height(250.0)
+                    .min_scrolled_height(250.0)
+                    .auto_shrink([false, false])
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        if self.ws.log.is_empty() {
+                            ui.label(
+                                RichText::new("No messages yet.")
+                                    .size(12.0)
+                                    .color(TEXT_FAINT),
+                            );
+                        }
+                        for line in &self.ws.log {
+                            let (tag, color) = match line.kind {
+                                crate::ws_workspaces::WsKind::In => ("← recv", INFO),
+                                crate::ws_workspaces::WsKind::Out => ("→ sent", ACCENT),
+                                crate::ws_workspaces::WsKind::Sys => ("·", TEXT_FAINT),
+                                crate::ws_workspaces::WsKind::Err => ("!", ERR),
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new(tag)
+                                        .font(FontId::new(10.5, semibold_family()))
+                                        .color(color),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&line.text)
+                                            .font(FontId::new(12.0, FontFamily::Monospace))
+                                            .color(TEXT),
+                                    )
+                                    .selectable(true),
+                                );
+                            });
+                        }
+                    });
+            });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - 90.0).max(160.0);
+            let resp = text_input(
+                ui,
+                &mut self.ws.input,
+                "Message to send (text frame)",
+                true,
+                Some(w),
+            );
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                send = true;
+            }
+            if brand_button(
+                ui,
+                "Send",
+                self.ws.connected && !self.ws.input.trim().is_empty(),
+            )
+            .clicked()
+            {
+                send = true;
+            }
+        });
+        (connect, disconnect, send, close)
+    }
+
+    // ---- runner modal content ---------------------------------------------------
+
+    fn runner_modal_ui(&mut self, ui: &mut Ui, cols: &[(String, String)]) -> (bool, bool, bool) {
+        let mut start = false;
+        let mut stop = false;
+        let mut cancel = false;
+        ScrollArea::vertical().id_salt("runner-modal-scroll").max_height(330.0).auto_shrink([false, true]).show(ui, |ui| {
+            row_label(ui, "COLLECTION");
+            ui.add_space(3.0);
+            if cols.is_empty() {
+                ui.label(RichText::new("Create a collection first.").size(12.0).color(TEXT_FAINT));
+            } else {
+                let sel = self.runner.collection_id.clone().and_then(|id| cols.iter().find(|(c, _)| *c == id).map(|(_, n)| n.clone())).unwrap_or_else(|| cols[0].1.clone());
+                let col_w = ui.available_width();
+                egui::ComboBox::from_id_salt("runner-col").selected_text(truncate_modal(&sel, 40)).width(col_w).show_ui(ui, |ui| {
+                    for (cid, cname) in cols {
+                        let is_sel = self.runner.collection_id.as_deref() == Some(cid.as_str());
+                        if ui.selectable_label(is_sel, cname).clicked() && !is_sel {
+                            self.runner.collection_id = Some(cid.clone());
+                            self.runner.folder_id = None;
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                row_label(ui, "FOLDER");
+                ui.add_space(3.0);
+                if let Some(cid) = self.runner.collection_id.clone() {
+                    let opts = folder_options(&self.store, &cid);
+                    let sel_idx = opts.iter().position(|(fid, _)| fid == &self.runner.folder_id).unwrap_or(0);
+                    let labels: Vec<&str> = opts.iter().map(|(_, n)| n.as_str()).collect();
+                    let mut idx = sel_idx;
+                    if select_index(ui, &labels, &mut idx, col_w) {
+                        self.runner.folder_id = opts.get(idx).and_then(|(fid, _)| fid.clone());
+                    }
+                }
+            }
+            ui.add_space(10.0);
+            egui::Grid::new("runner-grid").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
+                ui.label(RichText::new("Iterations").color(TEXT_DIM));
+                ui.add(egui::DragValue::new(&mut self.runner.iterations).range(1..=1000).speed(0.5).suffix("×"));
+                ui.end_row();
+                ui.label(RichText::new("Delay between requests (ms)").color(TEXT_DIM));
+                ui.add(egui::DragValue::new(&mut self.runner.delay_ms).range(0..=60_000).speed(5.0));
+                ui.end_row();
+                ui.label(RichText::new("Data file (JSON array or CSV, optional)").color(TEXT_DIM));
+                ui.add(egui::TextEdit::singleline(&mut self.runner.data_path).desired_width(300.0).hint_text("/path/to/data.csv"));
+                ui.end_row();
+            });
+            if let Some(err) = &self.runner.data_error {
+                ui.add_space(4.0);
+                ui.label(RichText::new(err).size(11.5).color(ERR));
+            }
+            if !self.runner.data_path.trim().is_empty() {
+                if let Ok(txt) = std::fs::read_to_string(self.runner.data_path.trim()) {
+                    match runner::parse_data(&txt) {
+                        Ok(rows) => {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(format!("{} data row(s) found — each iteration uses row = iteration - 1 as {{column}} variables.", rows.len())).size(11.5).color(TEXT_FAINT));
+                        }
+                        Err(e) => {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(e).size(11.5).color(WARN));
+                        }
+                    }
+                }
+            }
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if self.runner.running {
+                    if secondary_button(ui, "Stop", true).clicked() {
+                        stop = true;
+                    }
+                    ui.label(RichText::new(&self.runner.status).size(12.0).color(WARN));
+                } else {
+                    if brand_button(ui, "Run", true).clicked() {
+                        start = true;
+                    }
+                    if !self.runner.status.is_empty() {
+                        ui.label(RichText::new(&self.runner.status).size(12.0).color(if self.runner.done { OK } else { TEXT_DIM }));
+                    }
+                }
+                if secondary_button(ui, "Close", true).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if !self.runner.results.is_empty() {
+            ui.add_space(12.0);
+            let total = self.runner.results.len();
+            let passed = self.runner.results.iter().filter(|r| r.passed()).count();
+            let failed = total.saturating_sub(passed);
+            ui.horizontal(|ui| {
+                section_label(ui, "RESULTS");
+                chip(ui, &format!("{total} requests"), TEXT_DIM);
+                chip(ui, &format!("{passed} passed"), OK);
+                if failed > 0 {
+                    chip(ui, &format!("{failed} failed"), ERR);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if secondary_button(ui, "Copy JSON report", true).clicked() {
+                        ui.ctx()
+                            .copy_text(apiforge::runner::results_json(&self.runner.results));
+                    }
+                    if secondary_button(ui, "Copy CSV report", true).clicked() {
+                        ui.ctx()
+                            .copy_text(apiforge::runner::results_csv(&self.runner.results));
+                    }
+                });
+            });
+            ui.add_space(4.0);
+            ScrollArea::vertical()
+                .id_salt("runner-results")
+                .max_height(220.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for r in &self.runner.results {
+                        let ok = r.passed();
+                        let color = if ok { OK } else { ERR };
+                        egui::Frame::new()
+                            .fill(BG_INPUT)
+                            .stroke(Stroke::new(1.0, tint(color, 80)))
+                            .corner_radius(CornerRadius::same(7))
+                            .inner_margin(Margin::symmetric(10, 7))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    chip(ui, if ok { "PASS" } else { "FAIL" }, color);
+                                    ui.label(
+                                        RichText::new(format!("#{}", r.iteration))
+                                            .size(11.0)
+                                            .color(TEXT_FAINT),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!("{} {}", r.method, r.name))
+                                            .font(FontId::new(12.0, medium_family()))
+                                            .color(TEXT),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        let status = r
+                                            .status
+                                            .map(|s| s.to_string())
+                                            .unwrap_or_else(|| "ERR".into());
+                                        ui.label(
+                                            RichText::new(status)
+                                                .font(
+                                                    FontId::new(
+                                                        12.0,
+                                                        FontId::monospace(12.0).family,
+                                                    )
+                                                    .clone(),
+                                                )
+                                                .color(status_color(r.status.unwrap_or(0))),
+                                        );
+                                        if let Some(ms) = r.duration_ms {
+                                            ui.label(
+                                                RichText::new(format!("{ms} ms"))
+                                                    .size(11.0)
+                                                    .color(TEXT_FAINT),
+                                            );
+                                        }
+                                    });
+                                });
+                                if let Some(err) = &r.error {
+                                    ui.label(RichText::new(err).size(11.5).color(ERR));
+                                }
+                                let failed_tests: Vec<&apiforge::scripts::TestResult> =
+                                    r.tests.iter().filter(|t| !t.passed).collect();
+                                for t in failed_tests {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "✗ {} — {}",
+                                            t.name,
+                                            t.error.clone().unwrap_or_default()
+                                        ))
+                                        .size(11.5)
+                                        .color(WARN),
+                                    );
+                                }
+                                if !r.logs.is_empty() {
+                                    ui.label(
+                                        RichText::new(format!("{} console line(s)", r.logs.len()))
+                                            .size(11.0)
+                                            .color(TEXT_FAINT),
+                                    );
+                                }
+                            });
+                        ui.add_space(4.0);
+                    }
+                });
+        }
+        (start, stop, cancel)
+    }
+
+    // ---- monitors modal content ---------------------------------------------------
+
+    fn monitors_modal_ui(&mut self, ui: &mut Ui) -> bool {
+        let mut close = false;
+        let cols: Vec<(String, String)> = self
+            .store
+            .collections
+            .iter()
+            .map(|c| (c.id.clone(), c.name.clone()))
+            .collect();
+        ui.label(RichText::new("Monitors run a collection on a schedule and keep the last 50 run summaries. They start automatically when ApiForge opens if enabled.").size(11.5).color(TEXT_FAINT));
+        ui.add_space(8.0);
+        let runs_snap = self.store.monitors.clone();
+        let mut toggles: Vec<(String, bool)> = Vec::new();
+        let mut deletes: Vec<String> = Vec::new();
+        ScrollArea::vertical()
+            .id_salt("monitors-scroll")
+            .max_height(300.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                if runs_snap.is_empty() {
+                    ui.label(
+                        RichText::new("No monitors yet.")
+                            .size(12.0)
+                            .color(TEXT_FAINT),
+                    );
+                }
+                for m in &runs_snap {
+                    let col_name = cols
+                        .iter()
+                        .find(|(c, _)| c == &m.collection_id)
+                        .map(|(_, n)| n.clone())
+                        .unwrap_or_else(|| "?".into());
+                    egui::Frame::new()
+                        .fill(BG_INPUT)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(10, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let mut enabled = m.enabled;
+                                if checkbox(ui, &mut enabled).changed() {
+                                    toggles.push((m.id.clone(), enabled));
+                                }
+                                ui.label(
+                                    RichText::new(&m.name)
+                                        .font(FontId::new(12.5, semibold_family()))
+                                        .color(TEXT),
+                                );
+                                chip(ui, &format!("every {}s", m.interval_secs.max(5)), TEXT_DIM);
+                                ui.label(RichText::new(&col_name).size(11.5).color(TEXT_FAINT));
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ghost_button(ui, "Delete", true).clicked() {
+                                        deletes.push(m.id.clone());
+                                    }
+                                    if let Some(last) = m.runs.first() {
+                                        let ok = last.failed == 0 && last.errors == 0;
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{}/{} passed · {} ms · {}",
+                                                last.passed,
+                                                last.total,
+                                                last.duration_ms,
+                                                crate::sidebar::fmt_ago(last.at)
+                                            ))
+                                            .size(11.5)
+                                            .color(if ok { OK } else { WARN }),
+                                        );
+                                    } else {
+                                        ui.label(
+                                            RichText::new(if m.enabled {
+                                                "starting…"
+                                            } else {
+                                                "paused"
+                                            })
+                                            .size(11.5)
+                                            .color(TEXT_FAINT),
+                                        );
+                                    }
+                                });
+                            });
+                            if !m.runs.is_empty() {
+                                let hist: Vec<String> = m
+                                    .runs
+                                    .iter()
+                                    .take(12)
+                                    .map(|r| format!("{}/{}", r.passed, r.total))
+                                    .collect();
+                                ui.label(
+                                    RichText::new(format!("recent: {}", hist.join("  ·  ")))
+                                        .size(11.0)
+                                        .color(TEXT_FAINT),
+                                );
+                            }
+                        });
+                    ui.add_space(5.0);
+                }
+            });
+        for (id, enabled) in toggles {
+            if let Some(m) = self.store.monitors.iter_mut().find(|m| m.id == id) {
+                m.enabled = enabled;
+            }
+            self.touch();
+        }
+        if let Some(id) = deletes.into_iter().next() {
+            self.modal = Some(Modal::Confirm {
+                title: "Delete monitor?".into(),
+                message:
+                    "The monitor and its run history will be removed. The collection is untouched."
+                        .into(),
+                action: ConfirmAction::DeleteMonitor(id),
+            });
+        }
+        self.sync_monitors();
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(8.0);
+        section_label(ui, "NEW MONITOR");
+        ui.add_space(4.0);
+        let name_id = ui.next_auto_id();
+        let mut name = ui.data_mut(|d| d.get_temp::<String>(name_id).unwrap_or_default());
+        let mut interval = ui.data_mut(|d| {
+            d.get_temp::<String>(name_id.with("iv"))
+                .unwrap_or_else(|| "60".into())
+        });
+        let col_id = ui.next_auto_id();
+        let mut selected_col = ui.data_mut(|d| {
+            d.get_temp::<String>(col_id)
+                .unwrap_or_else(|| cols.first().map(|(c, _)| c.clone()).unwrap_or_default())
+        });
+        let mut add = false;
+        ui.horizontal(|ui| {
+            text_input(ui, &mut name, "Monitor name", false, Some(190.0));
+            text_input(ui, &mut interval, "interval secs", false, Some(96.0));
+            if !cols.is_empty() {
+                let sel_text = cols
+                    .iter()
+                    .find(|(c, _)| c == &selected_col)
+                    .map(|(_, n)| n.clone())
+                    .unwrap_or_else(|| "Collection".into());
+                egui::ComboBox::from_id_salt("mon-new-col")
+                    .selected_text(truncate_modal(&sel_text, 24))
+                    .width(190.0)
+                    .show_ui(ui, |ui| {
+                        for (c, n) in &cols {
+                            if ui.selectable_label(&selected_col == c, n).clicked() {
+                                selected_col = c.clone();
+                            }
+                        }
+                    });
+            }
+            if brand_button(
+                ui,
+                "Add",
+                !name.trim().is_empty() && !selected_col.is_empty(),
+            )
+            .clicked()
+            {
+                add = true;
+            }
+        });
+        ui.data_mut(|d| {
+            d.insert_temp(name_id, name.clone());
+            d.insert_temp(name_id.with("iv"), interval.clone());
+            d.insert_temp(col_id, selected_col.clone());
+        });
+        if add {
+            let secs: u64 = interval.trim().parse().unwrap_or(60).max(5);
+            let m = Monitor {
+                id: new_id("mon"),
+                name: name.trim().to_string(),
+                collection_id: selected_col.clone(),
+                folder_id: None,
+                interval_secs: secs,
+                enabled: true,
+                runs: Vec::new(),
+            };
+            self.store.monitors.push(m);
+            self.touch();
+            self.sync_monitors();
+            ui.data_mut(|d| {
+                d.insert_temp(name_id, String::new());
+            });
+            close = false;
+        }
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if secondary_button(ui, "Close", true).clicked() {
+                close = true;
+            }
+            ui.label(RichText::new("Runs use the current environment variables and collection settings at send time.").size(11.0).color(TEXT_FAINT));
+        });
+        close
+    }
+
+    fn do_import(&mut self, kind: ImportKind, text: &str) -> Result<String, String> {
+        match kind {
+            ImportKind::Postman => {
+                let col = import_export::import_postman_collection(text)?;
+                let name = col.name.clone();
+                let n = col.all_requests().len();
+                self.store.collections.push(col);
+                self.touch();
+                self.toast(
+                    format!("Imported \"{name}\" · {n} request(s)"),
+                    ToastKind::Ok,
+                );
+                self.modal = None;
+                Ok(format!("Imported \"{name}\" with {n} request(s)"))
+            }
+            ImportKind::Curl => {
+                let spec = import_export::import_curl(text)?;
+                let name = spec.display_name();
+                self.open_draft_tab(spec);
+                self.modal = None;
+                Ok(format!("Parsed cURL into a new tab: {name}"))
+            }
+            ImportKind::OpenApi => {
+                let col = import_export::import_openapi(text)?;
+                let name = col.name.clone();
+                let n = col.all_requests().len();
+                self.store.collections.push(col);
+                self.touch();
+                self.modal = None;
+                Ok(format!(
+                    "Imported OpenAPI/Swagger \"{name}\" · {n} operation(s)"
+                ))
+            }
+            ImportKind::Har => {
+                let col = import_export::import_har(text)?;
+                let name = col.name.clone();
+                let n = col.all_requests().len();
+                self.store.collections.push(col);
+                self.touch();
+                self.modal = None;
+                Ok(format!("Imported HAR \"{name}\" · {n} request(s)"))
+            }
+            ImportKind::Environment => {
+                let env = import_export::import_environment(text)?;
+                let name = env.name.clone();
+                let n = env.vars.len();
+                if let Some(existing) = self.store.environments.iter_mut().find(|e| e.name == name)
+                {
+                    existing.vars = env.vars;
+                } else {
+                    self.store.environments.push(env);
+                }
+                self.touch();
+                self.modal = None;
+                Ok(format!("Imported environment \"{name}\" · {n} variable(s)"))
+            }
+            ImportKind::Insomnia => {
+                let (col, envs) = import_export::import_insomnia_with_envs(text)?;
+                let name = col.name.clone();
+                let n = col.all_requests().len();
+                self.store.collections.push(col);
+                let mut added_envs = 0;
+                for env in envs {
+                    if let Some(existing) = self
+                        .store
+                        .environments
+                        .iter_mut()
+                        .find(|e| e.name == env.name)
+                    {
+                        existing.vars = env.vars;
+                    } else {
+                        self.store.environments.push(env);
+                        added_envs += 1;
+                    }
+                }
+                self.touch();
+                self.modal = None;
+                let mut msg = format!("Imported Insomnia \"{name}\" · {n} request(s)");
+                if added_envs > 0 {
+                    msg.push_str(&format!(" · {added_envs} environment(s)"));
+                }
+                Ok(msg)
+            }
+        }
+    }
+}
+
+fn fmt_proxy_time(timestamp_ms: u64) -> String {
+    let secs = (timestamp_ms / 1000) % 86_400;
+    format!(
+        "{:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs / 60) % 60,
+        secs % 60
+    )
+}
+
+fn fmt_proxy_size(bytes: usize) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+fn fmt_headers(headers: &[(String, String)]) -> String {
+    if headers.is_empty() {
+        return "(none)".to_string();
+    }
+    headers
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn truncate_modal(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else if max == 0 {
+        String::new()
+    } else {
+        let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+#[allow(dead_code)]
+fn unused_imports_guard() {
+    let _ = auth::hex_encode(b"");
+    let _ = Arc::new(AtomicBool::new(false));
+    let _ = Ordering::Relaxed;
+    let _: Option<(mpsc::Sender<u8>, MockServer, RunnerConfig)> = None;
+}
