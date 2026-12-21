@@ -1,0 +1,105 @@
+# Changelog
+
+All notable changes to ApiForge are documented here. Format loosely follows
+[Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
+
+## [0.1.0] — Unreleased / initial open-source release
+
+### Added (post-0.1.0 batch 7)
+- Nostr sharing: NIP-19 bech32 encoders/decoders (`nevent`, `naddr`, `npub`, `nsec`, TLV
+  relay/author/kind hints); share links now use `apiforge://nostr/nevent...` and the importer
+  still accepts legacy 64-hex event ids; NIP-09 deletion requests (kind 5 with `e`/`a`/`k` tags)
+  publishing from the Share modal.
+- Imports/exports: Postman Collection v1 JSON importer (folders/order, raw/urlencoded bodies,
+  basic/bearer auth) and Swagger 2.0 export with an export-modal toggle (OpenAPI 3 / Swagger 2.0).
+- SOAP: WSDL 2.0 parsing (`description`/`interface`/`binding`/`service`), WS-Security
+  UsernameToken (PasswordText + PasswordDigest with nonce/created), outgoing MTOM/XOP
+  multipart/related requests and incoming MTOM/XOP attachment parsing shown in the SOAP modal.
+- Live integration tests: `tests/mtls_live.rs` (rustls server requiring a client cert signed by
+  a test CA; custom CA + client cert success and failure cases) and `tests/ntlm_live.rs`
+  (persistent-connection NTLMv2 server validating Type 1 → Type 3 against known credentials,
+  wrong-password rejection).
+- Benchmark: ApiForge's collection runner vs Newman 6.2.3 (Postman's official CLI collection
+  runner) on 300 sequential localhost GETs — median ~728 req/s vs ~97 req/s; full methodology and
+  caveats in `docs/BENCHMARKS.md` (`examples/runner_bench.rs`).
+- QA: `scripts/gui-clickthrough.py` experimental Xvfb + XTest + tesseract click-through harness
+  for topbar/modals/auth dropdowns (currently 10 PASS / 6 FAIL due to OCR/timing flakiness).
+
+### Added (post-0.1.0 batch 6)
+- Akamai EdgeGrid auth (`EG1-HMAC-SHA256`): client token/secret, access token, UTC timestamp,
+  UUID nonce, signing key `base64(HMAC-SHA256(secret, timestamp))`, content hash for
+  POST/PUT/PATCH, canonical headers, Authorization header built at send time; official Akamai
+  test vectors covered. UI editor + dropdown entry; exports as `noauth`.
+- Atlassian ASAP auth: RS256 JWT signed with `ring` from a PKCS#8 PEM private key, header
+  `alg/kid/typ`, claims `iss/sub/aud/iat/exp/jti/qsh` (qsh = base64url(SHA-256 of canonical query)),
+  `Authorization: Bearer <jwt>`; independent public-key verification test + test key fixtures.
+- Large responses stream to disk: `Settings.stream_threshold_bytes` (default 10 MiB, 0 = never),
+  64 KiB chunk spilling to `<data dir>/downloads/response-*.bin` when Content-Length or accumulated
+  bytes exceed the threshold; `HttpResponse.body_file`; response card with size + Copy path.
+- Binary save-to-file: response viewer "Save to file" writes bytes to `<data dir>/downloads/` and
+  shows a toast + Copy path; live TCP integration tests (`tests/body_stream_live.rs`).
+- Local recording proxy interceptor: `src/proxy.rs` forward proxy (`ProxyHandle`/`ProxyEntry`,
+  capture capped at 500 entries, hop-by-hop header stripping, no_proxy forwarding, CONNECT/chunked
+  request bodies → 501, 502 on unreachable origin) + topbar Proxy modal (start/stop, captured list,
+  headers + preview detail, Clear, Copy URL); `tests` cover GET/POST forwarding, capture and stop.
+- Auth dropdown exposes EdgeGrid and ASAP alongside jwt/hawk/ntlm/oauth1.
+
+### Added (post-0.1.0 batch 5)
+- OAuth 1.0 auth (RFC 5849): `Auth::OAuth1` consumer key/secret, token/secret,
+  signature method (HMAC-SHA1 or PLAINTEXT), realm; pure-Rust SHA-1 + HMAC-SHA1
+  (verified against FIPS/RFC 2202 vectors), RFC 3986 percent-encoding, normalized
+  parameter string and signature base string (verified against RFC 5849 §3.4.1.1),
+  query + form-urlencoded body params included, `Authorization: OAuth ...` built at
+  send time in `http::prepare`.
+- Auth type dropdown now exposes jwt/hawk/ntlm/oauth1 (previously only reachable via
+  imported/stored data).
+- Tests: SHA-1/HMAC-SHA1 standard vectors, percent-encoding/base string, URL parts,
+  deterministic authorization header, PLAINTEXT method, body-param sensitivity, apply plan.
+
+### Added (post-0.1.0 batch 4)
+- NIP-44 v2 encryption for Nostr workspace shares: pure-Rust ECDH (k256) → HKDF-SHA256 →
+  ChaCha20 → HMAC-SHA256 (chacha20 crate), padded format (2-byte length prefix, power-of-two
+  padding), constant-time MAC check; Share modal gains *ENCRYPT TO* recipient pubkey field;
+  encrypted events carry `encrypted=nip44` + `p` tags; import decrypts with the local identity.
+- `scripts/gui-smoke.sh`: headless Xvfb GUI smoke test (window mapping + liveness + optional PNG).
+
+### Added (post-0.1.0 batch 3)
+- OAuth2 auto-refresh: Auth::OAuth2 gains `refresh_token`, `expires_at`, `auto_refresh`;
+  token endpoint response parser captures `refresh_token`/`expires_in` (JSON or form-encoded);
+  `auto_refresh_oauth2` refreshes via `grant_type=refresh_token` within 30 s of expiry, before
+  request preparation (pipeline) and in the send path with persistence back to request/folder/
+  collection auth; UI shows refresh token field, expiry countdown and the auto-refresh toggle.
+- Collection runner reports: `runner::results_csv` (RFC-4180 escaping, header + per-request rows)
+  and `runner::results_json` (summary + per-request tests/logs/error), with Copy CSV report /
+  Copy JSON report buttons in the runner results bar.
+
+### Added (post-0.1.0 batch 2)
+- Binary response viewer: BINARY badge + magic-byte kind detection, inline image previews
+  (PNG/JPEG/GIF/WebP/BMP, cached texture per tab), 16-byte hex dump (first 64 KB, offset + ASCII),
+  Copy Base64; Copy button copies base64 for binary bodies automatically.
+- Code snippets for Java (HttpClient), C# (HttpClient), Ruby (Net::HTTP), Swift (URLSession) and
+  Kotlin (HttpClient); 11 languages total.
+
+### Added (post-0.1.0 batch)
+- OpenAPI 3.0.3 collection export (paths, parameters, request bodies, example responses) with a
+  Postman/OpenAPI format switch in the Export modal.
+- Insomnia import (JSON v3/v4 and YAML v5 exports): nested folders, requests, headers, query
+  parameters, JSON/XML/form/multipart bodies, bearer/basic/API-key auth, sub-environments.
+- mTLS client certificates (cert + key PEM paths), custom CA bundle, error reporting in Settings.
+- CI (fmt + clippy + tests matrix) and tag-driven release workflow, MIT LICENSE, CONTRIBUTING,
+  CODE_OF_CONDUCT, SECURITY, CHANGELOG; clippy `-D warnings` clean; release binary stripped.
+
+### Added (v0.1.0)
+- Native Rust + egui desktop API client (single binary, dark "ember" theme, Inter / JetBrains Mono).
+- HTTP requests: methods, headers, query params, raw/JSON/form/multipart bodies, cookies jar, redirects, TLS/proxy settings, pretty JSON highlighting.
+- Auth: Inherit, None, Bearer, Basic, API key (header/query), JWT bearer (live payload decode), OAuth 2.0 (PKCE + browser auth-code flow), AWS SigV4, Digest, Hawk (HMAC-SHA256 header signing), NTLMv2 (Type 1 → 401 Type 2 → Type 3).
+- Scripting: Boa JS engine with `pm.*` runtime, pre-request/post-response scripts and tests.
+- Collections, folders, environments, scoped variables, history, unlimited local workspaces.
+- Collection runner (iterations, data rows, delays, per-request test results) and local mock server.
+- Monitors (scheduled collection runs), code snippets (curl/JS/Python/Go/Rust/PHP).
+- Imports: Postman Collection v2.1, Swagger 2.0, OpenAPI 3, HAR, cURL, Postman environment; exports/docs.
+- gRPC: server reflection (v1 → v1alpha) and local `.proto` compilation (protox), unary + streaming, metadata headers.
+- GraphQL: introspection with schema browsing + query/mutation insertion, and `graphql-transport-ws` subscriptions.
+- WebSocket client, Socket.IO v4 (WebSocket + HTTP long-polling, binary events), MQTT 3.1.1 (TCP/TLS/WebSocket, QoS 0/1/2, username/password, will, retain), SSE live streaming, SOAP/WSDL (envelope builder, SOAPAction, Fault parsing).
+- Workspace sharing: portable bundle JSON / share link and Nostr relay sharing (kind 30078, BIP-340 Schnorr signatures, fetch + verify + import).
+- Desktop packaging assets (icon, `.desktop` launcher) and CI / release workflows.

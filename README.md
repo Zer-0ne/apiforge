@@ -1,0 +1,165 @@
+# ApiForge
+
+**A fast, native desktop API client — free, local-first, no account.**
+Built in Rust with [egui/eframe](https://github.com/emilk/egui) as a single binary: Postman-style
+API work without Electron, login walls, telemetry or paid tiers.
+
+> Status: **v0.1.0** (initial open-source release). Linux is the most-tested platform; macOS and
+> Windows builds are wired into CI and need community smoke-testing.
+
+## Why ApiForge
+- **Native & light**: Rust + egui, GPU-friendly immediate UI, no bundled browser.
+- **Local-first & private**: workspaces, history, environments and cookies are plain JSON files on
+  your machine. No account, no cloud, no telemetry.
+- **Free by design**: every feature is in the open-source build — unlimited workspaces, unlimited
+  collections, unlimited runners, no seat limits, no "Pro" wall. Share via portable bundles or
+  public **Nostr relays** instead of a vendor cloud.
+- **Broad protocol coverage**: HTTP/REST, GraphQL (queries + subscriptions), gRPC (reflection and
+  `.proto` files), WebSocket, Socket.IO v4, MQTT 3.1.1, SSE streaming, SOAP/WSDL.
+
+## Features
+
+### HTTP / REST
+- Methods, URL bar with variables, query/header tables, raw / JSON / form-urlencoded / multipart
+  bodies, file upload fields, cookie jar, redirects, timeout, proxy and TLS settings, **mTLS client
+  certificate/key** and **custom CA bundle** (PEM paths in Settings).
+- Pretty JSON responses with syntax highlighting, status/time/size chips, headers tab, copy/save.
+- **Binary response viewer**: images/PDF/audio/video/archives/non-UTF-8 payloads render as a
+  BINARY card with magic-byte type detection, size, inline image preview (PNG/JPEG/GIF/WebP/BMP),
+  hex dump (first 64 KB), Copy Base64 and **Save to file** (writes to `<data dir>/downloads/`).
+- **Large-response streaming**: responses above `Settings → Stream threshold (bytes)` (default
+  10 MiB, `0` disables) are streamed in 64 KiB chunks to `<data dir>/downloads/response-*.bin`
+  instead of buffered in RAM; the response card shows the path + Copy path.
+- **Local proxy interceptor** (topbar `Proxy`): starts a recording HTTP forward proxy on
+  `127.0.0.1:<port>` (default 8888) for plain `http://` traffic — point `Settings → Proxy URL` at
+  it; captured method/status/URL/duration/size/headers and a response preview appear in the modal.
+  `CONNECT`/HTTPS tunneling and chunked request bodies are not supported (501).
+- History, saved examples, environment/global/collection variables, folder-level auth + scripts.
+
+### Authentication
+Inherit, None, Bearer, Basic, API key (header or query), JWT bearer (live payload decode),
+OAuth 2.0 (PKCE, browser authorization-code flow with localhost callback, **refresh-token auto-refresh** 30 s before expiry — token endpoint `expires_in` + `refresh_token` are stored and refreshed tokens persist back to the auth config), OAuth 1.0 (RFC 5849 HMAC-SHA1 / PLAINTEXT), AWS SigV4, Digest,
+Hawk (HMAC-SHA256 request signing, optional payload hash), **NTLMv2** (Type 1 → 401 Type 2
+challenge → Type 3 LMv2/NTLMv2 responses), **Akamai EdgeGrid** (EG1-HMAC-SHA256,
+signed with client token/secret, access token, timestamp/nonce and optional body hash) and
+**Atlassian ASAP** (RS256 JWT with `kid`, `iss`/`sub`/`aud`/`iat`/`exp`/`jti` and `qsh`
+SHA-256 of the canonical query string, PKCS#8 PEM private key).
+
+### Scripting, tests, runner, mocks, monitors
+- Boa JavaScript engine with a `pm.*` runtime: pre-request / post-response scripts, tests,
+  variables (`pm.environment`, `pm.variables`), request inspection and header edits.
+- Collection runner (iterations, data rows/CSV, delay, per-request test results) with **CSV / JSON
+  report export** (Copy CSV report / Copy JSON report in the results bar) and local mock server
+  (method + path matching, status/headers/body, examples).
+- Monitors for scheduled collection runs (local timers).
+- Code snippets: curl, JavaScript, Python, Go, Rust, PHP, Java, C#, Ruby, Swift, Kotlin.
+
+### Protocols beyond HTTP
+- **gRPC**: server reflection (v1 with v1alpha fallback) or paste `.proto` source for local
+  compilation (protox); unary + all streaming modes; metadata headers.
+- **GraphQL**: introspection (types/operations browse, query/mutation skeletons) and
+  `graphql-transport-ws` subscriptions with JSON variables.
+- **WebSocket**: connect, send text frames, live log.
+- **Socket.IO v4**: WebSocket or HTTP long-polling transport; binary events both ways
+  (`{"$binary":"<base64>"}` in emit payload).
+- **MQTT 3.1.1**: TCP, TLS or MQTT-over-WebSocket (`/mqtt`); QoS 0/1/**2**; username/password,
+  Last Will, retained publishes; live event log.
+- **SSE**: live `text/event-stream` modal using the active request (event/data/id parsing).
+- **SOAP/WSDL**: load WSDL 1.1 or WSDL 2.0 (endpoint, operations, SOAPAction, SOAP 1.2 binding
+  detection), build envelopes from JSON or XML params with optional WS-Security UsernameToken
+  (PasswordText / PasswordDigest), send with proper headers (including outgoing MTOM/XOP
+  multipart/related), parse responses + Faults and MTOM/XOP attachments.
+
+### Imports / exports
+- Import: Postman Collection v2.1, Swagger 2.0, OpenAPI 3 (JSON/YAML), HAR 1.2, cURL, Postman
+  environments, **Insomnia** exports (JSON v3/v4 and YAML v5: folders, requests, headers, params,
+  bodies, auth, sub-environments).
+- Export: Postman Collection v2.1, **OpenAPI 3.0.3** (JSON: paths, parameters, request bodies, example responses), Markdown docs.
+- Workspace **share/import bundle**: whole-workspace pretty JSON or
+  `apiforge://share/workspace/<base64>` link. Import always creates a new workspace and validates
+  the bundle schema.
+- **Nostr sharing** (no server needed): publish the workspace bundle as a signed kind **30078**
+  event (BIP-340 Schnorr via k256) to public relays (`wss://relay.damus.io`, `wss://nos.lol`,
+  `wss://relay.primal.net` by default, editable). Share link:
+  `apiforge://nostr/<event-id>?relays=…`. Import fetches the event, verifies id + signature + kind,
+  then imports as a new workspace.
+  **NIP-44 v2 encryption**: give a recipient x-only pubkey in the *ENCRYPT TO* field to encrypt
+  the bundle before signing (ECDH secp256k1 → HKDF-SHA256 → ChaCha20 → HMAC-SHA256; event gets
+  `["encrypted","nip44"]` + `["p",<recipient>]` tags). The recipient imports the link with their
+  own local identity key, which decrypts the event. Empty field = public plaintext bundle.
+  ⚠️ Without encryption, public relays are **public**: never publish bundles containing credentials
+  or private data. A local secp256k1 signing identity is kept at `<data dir>/nostr_identity.json`
+  (mode 0600).
+
+## Install & Run
+
+Build from source (Rust stable):
+```bash
+cargo build --release
+./target/release/apiforge
+```
+Linux build deps (Debian/Ubuntu, typical): `pkg-config libxkbcommon-dev libx11-dev libxi-dev
+libxcursor-dev libxrandr-dev libgl1-mesa-dev` plus a working X11/Wayland GL session.
+
+Optional desktop launcher (Linux):
+```bash
+install -m 755 target/release/apiforge ~/.local/bin/apiforge
+install -Dm 644 assets/icon.png ~/.local/share/icons/apiforge.png   # if present
+# create ~/.local/share/applications/apiforge.desktop pointing at the binary + icon
+```
+
+### Data & privacy
+- Default data dir: `~/.apiforge/` (override with `APIFORGE_HOME`). `store.json` for the default
+  workspace, `workspaces.json` + `workspaces/<id>.json` for others, `nostr_identity.json` for the
+  Nostr key. Files are plain JSON (not encrypted at rest); protect your OS account.
+- No telemetry, no auto-updates, no background network activity — requests go only where you send
+  them (and to relays you choose when sharing via Nostr).
+
+## Performance & benchmarks
+Measured on the dev machine (Linux, i7-13700HX), release build — see
+[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for methodology and caveats:
+
+- Startup to first window: **~95–111 ms** (Xvfb + software GL, fresh profile)
+- Idle RSS: **~120–124 MB** · stripped release binary: **36.6 MB**
+- In-process HTTP against localhost: **~860 req/s** sequentially (avg 1.16 ms, p95 1.39 ms)
+- Collection runner (300 sequential localhost GETs, 1 iteration): **~728 req/s** built-in runner vs **~97 req/s** with **Newman 6.2.3** (Postman's official CLI collection runner; median of 5 runs, desktop Postman GUI not measured — not installed)
+- JSON pretty-print: **~204 MB/s** · MQTT packet parse: **~6 M pkts/s**
+- Reproduce: `cargo run --release --example bench`, `cargo run --release --example runner_bench` and `scripts/measure-desktop.sh`
+
+## Not implemented (honest scope)
+- Hosted cloud sync / accounts / team admin / public API network — replaced locally by unlimited
+  workspaces + portable/Nostr bundles, plus Nostr sharing instead of a vendor cloud.
+- HTTP/3, OAuth 1.0 RSA-SHA1 signing (HMAC-SHA1/PLAINTEXT are supported), HTTPS `CONNECT` proxy
+  tunneling, chunked request bodies through the local interceptor.
+- Streaming to disk means post-response scripts and saved examples see an empty body for spilled
+  responses; the file path is shown in the response card.
+- OAuth2 auto-refresh relies on the token endpoint returning `expires_in` (and a refresh token); the
+  browser auth-code flow still stores only the access token (use Exchange/Fetch with a refresh token
+  for refresh support).
+- mTLS/client-certificate and custom CA support is configured via PEM file paths in Settings
+  (no file picker / cert store UI yet).
+- `.proto` imports / include dirs (single-file source only).
+- NTLM needs the server to keep the connection alive (HTTP NTLM is connection-oriented).
+- Nostr: no NIP-40 expiration tags yet (NIP-19 `nevent`/`naddr`/`npub`/`nsec`, NIP-09 deletion requests and NIP-44 encryption are supported).
+- Cross-platform QA on macOS/Windows; performance benchmarks vs the Postman desktop GUI are not
+  yet published (only a Newman CLI collection-runner comparison is in `docs/BENCHMARKS.md`).
+- `scripts/gui-clickthrough.py` (Xvfb + XTest + tesseract OCR click-through harness) is
+  experimental: several OCR checks are flaky (manual screenshot inspection confirms rendering).
+
+## Development
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo test --test nostr_live -- --ignored --nocapture   # live public-relay publish/fetch
+scripts/gui-smoke.sh target/release/apiforge             # headless GUI smoke (Xvfb window + liveness)
+scripts/measure-desktop.sh target/release/apiforge       # startup-to-window + idle RSS
+```
+Layout: `src/*.rs` — `http`, `auth`, `scripts`, `pipeline`, `runner`, `mock`, `codegen`,
+`import_export`, `grpc`, `graphql`, `gqlws`, `soap`, `sse`, `mqtt`, `socketio`, `ws_workspaces`,
+`nostr`, UI in `app`, `modals`, `request`, `response`, `sidebar`, `widgets`, `theme`, `jsonfmt`.
+`docs/` holds design notes; `tests/` holds integration tests. Contributions welcome — see
+`CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`. Security reports: `SECURITY.md`.
+
+## License
+MIT — see [LICENSE](LICENSE).
