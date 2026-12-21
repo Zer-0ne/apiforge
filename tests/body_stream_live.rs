@@ -72,7 +72,10 @@ fn live_send_streams_known_content_length_body_to_disk() {
     };
     let resp: HttpResponse = http::send(&prepared(addr), &settings).unwrap();
     let file = resp.body_file.clone().expect("body_file should be set");
-    assert!(resp.body.is_empty(), "body must be empty when spilled");
+    // The leading 1 MiB prefix stays in memory for scripts/saved examples
+    // while the full body lives on disk.
+    assert_eq!(resp.body, body);
+    assert_eq!(std::fs::read(&file).unwrap(), body);
     assert_eq!(resp.size, body.len());
     let path = PathBuf::from(&file);
     assert!(
@@ -95,7 +98,7 @@ fn live_send_spills_unknown_length_body_mid_stream() {
     };
     let resp = http::send(&prepared(addr), &settings).unwrap();
     let file = resp.body_file.clone().expect("body_file should be set");
-    assert!(resp.body.is_empty());
+    assert_eq!(resp.body, body);
     assert_eq!(resp.size, body.len());
     let path = PathBuf::from(&file);
     assert!(path.starts_with(home.join("downloads")));

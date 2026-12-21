@@ -321,6 +321,7 @@ pub enum Modal {
         request_json: String,
         metadata: String,
         proto_source: String,
+        proto_includes: String,
         reply: Option<apiforge::grpc::GrpcCallResult>,
         call_error: Option<String>,
     },
@@ -338,6 +339,7 @@ pub enum Modal {
         error: Option<String>,
         relays: String,
         encrypt_to: String,
+        expires_at: String,
         nostr_link: String,
         nostr_msg: String,
         delete_armed: bool,
@@ -348,6 +350,30 @@ pub enum Modal {
     RenameWorkspace {
         name: String,
     },
+    FilePicker {
+        target: CertField,
+        dir: String,
+        show_hidden: bool,
+        error: Option<String>,
+    },
+}
+
+/// Settings field targeted by the built-in PEM file picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CertField {
+    ClientCert,
+    ClientKey,
+    CaCert,
+}
+
+impl CertField {
+    pub fn label(self) -> &'static str {
+        match self {
+            CertField::ClientCert => "mTLS client certificate PEM",
+            CertField::ClientKey => "mTLS client private key PEM",
+            CertField::CaCert => "custom CA bundle PEM",
+        }
+    }
 }
 
 // ---- runner / mock / monitor workers --------------------------------------
@@ -1580,6 +1606,7 @@ impl ApiForge {
                                     error: None,
                                     relays: apiforge::nostr::default_relays().join(", "),
                                     encrypt_to: String::new(),
+                                    expires_at: String::new(),
                                     nostr_link: String::new(),
                                     nostr_msg: String::new(),
                                     delete_armed: false,
@@ -1722,6 +1749,7 @@ impl ApiForge {
                         request_json: "{}".into(),
                         metadata: String::new(),
                         proto_source: String::new(),
+                        proto_includes: String::new(),
                         reply: None,
                         call_error: None,
                     });

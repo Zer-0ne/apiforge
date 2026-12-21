@@ -7,14 +7,15 @@
 //! response metadata plus a truncated response preview are recorded into a
 //! shared capture buffer for the UI.
 //!
-//! Limitations (by design, reported clearly to clients):
-//! - `CONNECT` (HTTPS tunneling) is not supported → 501.
-//! - Chunked request bodies are not supported → 501.
-//! - Only plain `http://` targets are forwarded; `https://` absolute-form
-//!   requests get a 501 explaining that HTTPS needs CONNECT.
+//! - `CONNECT` is tunneled as a raw TCP relay (HTTPS/mTLS/TLS-inspecting
+//!   clients work end-to-end; the proxy cannot inspect encrypted bytes, so the
+//!   capture entry records status/target/byte counts rather than headers+body).
+//! - Chunked request bodies are decoded before forwarding.
+//! - Origin-form requests fall back to `Host`; `https://` absolute-form
+//!   requests still need CONNECT.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -348,6 +349,113 @@ fn simple_error(
     );
 }
 
+/// Split `host:port` (including `[ipv6]:port`) into `(host, port)`.
+fn parse_authority(target: &str) -> Option<(String, u16)> {
+    let t = target.trim();
+    if let Some(rest) = t.strip_prefix('[') {
+        let (host, after) = rest.split_once(']')?;
+        let port = match after.strip_prefix(':') {
+            Some(p) => p.parse().ok()?,
+            None => 443,
+        };
+        return Some((host.to_string(), port));
+    }
+    let (host, port) = t.rsplit_once(':')?;
+    if host.is_empty() {
+        return None;
+    }
+    Some((host.to_string(), port.parse().ok()?))
+}
+
+/// Decode a `Transfer-Encoding: chunked` request body (chunks + trailers).
+fn read_chunked_body(reader: &mut BufReader<TcpStream>, max: usize) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    loop {
+        let mut line = Vec::new();
+        let n = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| format!("Could not read chunk size: {e}"))?;
+        if n == 0 {
+            return Err("Unexpected end of chunked request body.".into());
+        }
+        let text = String::from_utf8_lossy(&line);
+        let size_part = text.trim().split(';').next().unwrap_or("").trim();
+        let size = usize::from_str_radix(size_part, 16)
+            .map_err(|_| format!("Invalid chunk size \"{size_part}\"."))?;
+        if size == 0 {
+            // Consume optional trailers up to the terminating blank line.
+            loop {
+                let mut trailer = Vec::new();
+                let m = reader
+                    .read_until(b'\n', &mut trailer)
+                    .map_err(|e| format!("Could not read chunk trailer: {e}"))?;
+                if m == 0 || String::from_utf8_lossy(&trailer).trim().is_empty() {
+                    break;
+                }
+            }
+            break;
+        }
+        if body.len() + size > max {
+            return Err("Chunked request body exceeds the proxy limit (64 MB).".into());
+        }
+        let start = body.len();
+        body.resize(start + size, 0);
+        reader
+            .read_exact(&mut body[start..])
+            .map_err(|e| format!("Could not read chunk data: {e}"))?;
+        // Chunk data is followed by CRLF (tolerate a bare LF).
+        let mut crlf = Vec::new();
+        let m = reader
+            .read_until(b'\n', &mut crlf)
+            .map_err(|e| format!("Could not read chunk terminator: {e}"))?;
+        if m == 0 {
+            return Err("Unexpected end after chunk data.".into());
+        }
+    }
+    Ok(body)
+}
+
+fn pump(mut from: TcpStream, mut to: TcpStream, counter: Arc<AtomicU64>) {
+    let mut buf = [0u8; 16 * 1024];
+    loop {
+        match from.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                if to.write_all(&buf[..n]).is_err() {
+                    break;
+                }
+                counter.fetch_add(n as u64, Ordering::Relaxed);
+            }
+            Err(_) => break,
+        }
+    }
+    let _ = to.shutdown(Shutdown::Write);
+}
+
+/// Copy bytes both directions until both sides close; returns `(sent, received)`.
+fn tunnel(client: TcpStream, upstream: TcpStream) -> (u64, u64) {
+    let sent = Arc::new(AtomicU64::new(0));
+    let received = Arc::new(AtomicU64::new(0));
+    let c_read = match client.try_clone() {
+        Ok(s) => s,
+        Err(_) => return (0, 0),
+    };
+    let u_read = match upstream.try_clone() {
+        Ok(s) => s,
+        Err(_) => return (0, 0),
+    };
+    let c1 = sent.clone();
+    let t1 = thread::spawn(move || pump(c_read, upstream, c1));
+    let c2 = received.clone();
+    let t2 = thread::spawn(move || pump(u_read, client, c2));
+    let _ = t1.join();
+    let _ = t2.join();
+    (
+        sent.load(Ordering::Relaxed),
+        received.load(Ordering::Relaxed),
+    )
+}
+
 fn handle_connection(
     stream: TcpStream,
     client: &reqwest::blocking::Client,
@@ -372,17 +480,96 @@ fn handle_connection(
         }
     };
 
-    // CONNECT → HTTPS tunneling is explicitly unsupported.
+    // CONNECT → raw TCP tunnel (HTTPS end-to-end; contents are encrypted).
     if head.method.eq_ignore_ascii_case("CONNECT") {
-        let stream = reader.get_mut();
-        simple_error(
-            stream,
+        let target = head.target.trim().to_string();
+        let Some((host, port)) = parse_authority(&target) else {
+            let stream = reader.get_mut();
+            simple_error(
+                stream,
+                capture,
+                &head,
+                &target,
+                400,
+                "CONNECT expects host:port.",
+                started,
+            );
+            return Ok(());
+        };
+        let addr_str = format!("{host}:{port}");
+        let resolved: Vec<SocketAddr> = match addr_str.to_socket_addrs() {
+            Ok(it) => it.collect(),
+            Err(e) => {
+                let stream = reader.get_mut();
+                simple_error(
+                    stream,
+                    capture,
+                    &head,
+                    &target,
+                    502,
+                    &format!("ApiForge proxy could not resolve {addr_str}: {e}"),
+                    started,
+                );
+                return Ok(());
+            }
+        };
+        let mut upstream = None;
+        let mut last_err = String::new();
+        for addr in resolved {
+            match TcpStream::connect_timeout(&addr, Duration::from_secs(10)) {
+                Ok(s) => {
+                    upstream = Some(s);
+                    break;
+                }
+                Err(e) => last_err = e.to_string(),
+            }
+        }
+        let Some(mut upstream) = upstream else {
+            let stream = reader.get_mut();
+            simple_error(
+                stream,
+                capture,
+                &head,
+                &target,
+                502,
+                &format!("ApiForge proxy could not reach {addr_str}: {last_err}"),
+                started,
+            );
+            return Ok(());
+        };
+        let buffered = reader.buffer().to_vec();
+        let mut client_stream = reader.into_inner();
+        let _ = client_stream.set_read_timeout(None);
+        let _ = client_stream.set_write_timeout(Some(Duration::from_secs(60)));
+        let _ = upstream.set_read_timeout(None);
+        let _ = upstream.set_write_timeout(Some(Duration::from_secs(60)));
+        if client_stream
+            .write_all(b"HTTP/1.1 200 Connection Established\r\nProxy-Agent: ApiForge\r\n\r\n")
+            .is_err()
+        {
+            return Ok(());
+        }
+        if !buffered.is_empty() && upstream.write_all(&buffered).is_err() {
+            return Ok(());
+        }
+        let (sent, received) = tunnel(client_stream, upstream);
+        push_entry(
             capture,
-            &head,
-            &head.target,
-            501,
-            "HTTPS tunneling (CONNECT) is not supported by the ApiForge local proxy. Only plain http:// requests can be intercepted.",
-            started,
+            ProxyEntry {
+                id: next_id(),
+                timestamp_ms: now_ms(),
+                method: "CONNECT".into(),
+                url: format!("https://{target}"),
+                status: 200,
+                content_type: "application/octet-stream".into(),
+                duration_ms: started.elapsed().as_millis() as u64,
+                size_bytes: received as usize,
+                request_headers: head.headers.clone(),
+                response_headers: Vec::new(),
+                response_preview: format!(
+                    "Encrypted tunnel to {host}:{port} — client→origin {sent} bytes, origin→client {received} bytes"
+                ),
+            },
         );
         return Ok(());
     }
@@ -435,24 +622,22 @@ fn handle_connection(
         return Ok(());
     };
 
-    // Request body: Content-Length only; reject chunked clearly.
+    // Request body: Content-Length or chunked Transfer-Encoding.
     let te = header(&head.headers, "transfer-encoding");
-    if let Some(te_val) = te {
-        if te_val.to_ascii_lowercase().contains("chunked") {
-            let stream = reader.get_mut();
-            simple_error(
-                stream,
-                capture,
-                &head,
-                &url,
-                501,
-                "Chunked request bodies are not supported by the ApiForge local proxy. Send a Content-Length body instead.",
-                started,
-            );
-            return Ok(());
+    let chunked = te
+        .map(|v| v.to_ascii_lowercase().contains("chunked"))
+        .unwrap_or(false);
+    let body = if chunked {
+        match read_chunked_body(&mut reader, MAX_BODY_BYTES) {
+            Ok(b) => b,
+            Err(e) => {
+                let status = if e.contains("limit") { 413 } else { 400 };
+                let stream = reader.get_mut();
+                simple_error(stream, capture, &head, &url, status, &e, started);
+                return Ok(());
+            }
         }
-    }
-    let body = if let Some(cl) = header(&head.headers, "content-length") {
+    } else if let Some(cl) = header(&head.headers, "content-length") {
         match cl.trim().parse::<usize>() {
             Ok(len) if len <= MAX_BODY_BYTES => {
                 let mut buf = vec![0u8; len];
@@ -892,19 +1077,79 @@ mod tests {
     }
 
     #[test]
-    fn connect_returns_501() {
+    fn connect_tunnels_tcp_bytes_and_records() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let echo_port = listener.local_addr().unwrap().port();
+        let echo = thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 64];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let _ = s.write_all(&buf[..n]);
+            let _ = s.flush();
+            let _ = s.shutdown(Shutdown::Write);
+        });
+        let capture = new_capture();
+        let proxy = ProxyHandle::start(0, capture.clone()).unwrap();
+        let mut s = TcpStream::connect(("127.0.0.1", proxy.port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        s.write_all(
+            format!(
+                "CONNECT 127.0.0.1:{echo_port} HTTP/1.1\r\nHost: 127.0.0.1:{echo_port}\r\n\r\n"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+        let mut head = Vec::new();
+        let mut b = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            s.read_exact(&mut b).unwrap();
+            head.push(b[0]);
+        }
+        let head_text = String::from_utf8_lossy(&head);
+        assert!(
+            head_text.starts_with("HTTP/1.1 200 Connection Established"),
+            "{head_text}"
+        );
+        s.write_all(b"hello-tunnel").unwrap();
+        let mut echoed = vec![0u8; 12];
+        s.read_exact(&mut echoed).unwrap();
+        assert_eq!(&echoed, b"hello-tunnel");
+        let _ = s.shutdown(Shutdown::Both);
+        drop(s);
+        echo.join().unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let entries = capture.lock().unwrap().clone();
+            if let Some(e) = entries.iter().find(|e| e.method == "CONNECT") {
+                assert_eq!(e.status, 200);
+                assert!(
+                    e.url.contains(&format!("127.0.0.1:{echo_port}")),
+                    "{}",
+                    e.url
+                );
+                assert_eq!(e.size_bytes, 12);
+                assert!(
+                    e.response_preview.contains("bytes"),
+                    "{}",
+                    e.response_preview
+                );
+                break;
+            }
+            assert!(Instant::now() < deadline, "CONNECT entry was not recorded");
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn connect_bad_target_returns_400() {
         let capture = new_capture();
         let proxy = ProxyHandle::start(0, capture.clone()).unwrap();
         let resp = raw_request(
             proxy.port,
-            "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n",
+            "CONNECT example.com HTTP/1.1\r\nHost: x\r\n\r\n",
         );
-        assert!(resp.starts_with("HTTP/1.1 501 Not Implemented"), "{resp}");
-        assert!(resp.contains("CONNECT"), "{resp}");
-        let entries = capture.lock().unwrap().clone();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].method, "CONNECT");
-        assert_eq!(entries[0].status, 501);
+        assert!(resp.starts_with("HTTP/1.1 400 Bad Request"), "{resp}");
     }
 
     #[test]
@@ -926,21 +1171,37 @@ mod tests {
     }
 
     #[test]
-    fn chunked_request_body_is_rejected_clearly() {
+    fn chunked_request_body_is_decoded_and_forwarded() {
         let origin = Origin::start();
         let capture = new_capture();
         let proxy = ProxyHandle::start(0, capture.clone()).unwrap();
         let req = format!(
-            "POST {}/chunk HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+            "POST {}/chunk HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
             origin.base(),
             origin.port
         );
         let resp = raw_request(proxy.port, &req);
-        assert!(resp.starts_with("HTTP/1.1 501 Not Implemented"), "{resp}");
-        assert!(resp.contains("Chunked"), "{resp}");
+        assert!(resp.starts_with("HTTP/1.1 200 OK"), "{resp}");
+        assert!(resp.contains("\"body\":\"hello world\""), "{resp}");
         let entries = capture.lock().unwrap().clone();
         assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].status, 501);
+        assert_eq!(entries[0].status, 200);
+        assert_eq!(entries[0].method, "POST");
+    }
+
+    #[test]
+    fn invalid_chunked_body_is_rejected() {
+        let origin = Origin::start();
+        let capture = new_capture();
+        let proxy = ProxyHandle::start(0, capture.clone()).unwrap();
+        let req = format!(
+            "POST {}/chunk HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nTransfer-Encoding: chunked\r\n\r\nZZ\r\nhello\r\n0\r\n\r\n",
+            origin.base(),
+            origin.port
+        );
+        let resp = raw_request(proxy.port, &req);
+        assert!(resp.starts_with("HTTP/1.1 400 Bad Request"), "{resp}");
+        assert!(resp.contains("chunk size"), "{resp}");
     }
 
     #[test]

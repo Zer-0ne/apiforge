@@ -642,6 +642,9 @@ fn to_http_response(
 
 /// Execute a prepared request. Handles Digest 401 challenge/retry. Call from a worker thread.
 pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpResponse, String> {
+    if settings.http3 && prepared.url.trim_start().starts_with("https://") {
+        return crate::http3::send(prepared, settings);
+    }
     let client = build_client(settings, settings.timeout_secs)?;
     let started = Instant::now();
     if let Some(cred) = &prepared.ntlm {
@@ -803,13 +806,19 @@ fn create_spill_file(path: &Path) -> std::io::Result<(std::fs::File, String)> {
     Ok((file, path.to_string_lossy().into_owned()))
 }
 
+/// How many leading bytes of a spilled response stay in memory for scripts,
+/// saved examples and `body_text()` (the full body is on disk).
+pub const SPILL_HEAD_BYTES: usize = 1024 * 1024;
+
 /// Read a response body from `reader`, buffering in memory until `threshold`
 /// bytes are exceeded (or immediately when `content_length` is known to exceed
 /// it), then spilling the remaining bytes to `dest_path`.
 ///
-/// Returns `(body, body_file, total_size)`. When the body was spilled, `body`
-/// is empty and `body_file` holds the destination path. A `threshold` of 0
-/// disables spilling entirely.
+/// Returns `(body, body_file, total_size)`. When the body was spilled,
+/// `body_file` holds the destination path and `body` keeps the first
+/// `SPILL_HEAD_BYTES` bytes (so post-response scripts and saved examples can
+/// still inspect the start of large payloads). A `threshold` of 0 disables
+/// spilling entirely and `body` holds everything.
 pub fn read_body_with_spill(
     reader: &mut dyn Read,
     content_length: Option<u64>,
@@ -832,20 +841,25 @@ pub fn read_body_with_spill(
         total += n;
         if let Some((f, _)) = file.as_mut() {
             f.write_all(&chunk[..n])?;
+            if buf.len() < SPILL_HEAD_BYTES {
+                let take = (SPILL_HEAD_BYTES - buf.len()).min(n);
+                buf.extend_from_slice(&chunk[..take]);
+            }
         } else {
             buf.extend_from_slice(&chunk[..n]);
             if threshold > 0 && total as u64 > threshold {
                 let (mut f, path) = create_spill_file(dest_path)?;
                 f.write_all(&buf)?;
-                buf.clear();
-                buf.shrink_to_fit();
+                if buf.len() > SPILL_HEAD_BYTES {
+                    buf.truncate(SPILL_HEAD_BYTES);
+                }
                 file = Some((f, path));
             }
         }
     }
     if let Some((mut f, path)) = file {
         f.flush()?;
-        return Ok((Vec::new(), Some(path), total));
+        return Ok((buf, Some(path), total));
     }
     Ok((buf, None, total))
 }
@@ -1484,10 +1498,26 @@ mod stream_tests {
         let mut cur = std::io::Cursor::new(data.clone());
         let (body, file, size) =
             read_body_with_spill(&mut cur, Some(data.len() as u64), 1024, &dest).unwrap();
-        assert!(body.is_empty());
+        assert_eq!(body, data);
         assert_eq!(size, data.len());
         let path = file.expect("body_file set");
         assert_eq!(PathBuf::from(&path), dest);
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+        let _ = std::fs::remove_dir_all(dest.parent().unwrap());
+    }
+
+    #[test]
+    fn spill_helper_keeps_bounded_head_prefix_in_memory() {
+        let total = SPILL_HEAD_BYTES + 200_000;
+        let data: Vec<u8> = (0..total).map(|i| (i % 251) as u8).collect();
+        let dest = temp_dest("head");
+        let mut cur = std::io::Cursor::new(data.clone());
+        let (body, file, size) =
+            read_body_with_spill(&mut cur, Some(data.len() as u64), 1024, &dest).unwrap();
+        assert_eq!(body.len(), SPILL_HEAD_BYTES);
+        assert_eq!(body, data[..SPILL_HEAD_BYTES]);
+        assert_eq!(size, total);
+        let path = file.expect("body_file set");
         assert_eq!(std::fs::read(&path).unwrap(), data);
         let _ = std::fs::remove_dir_all(dest.parent().unwrap());
     }
@@ -1498,7 +1528,7 @@ mod stream_tests {
         let dest = temp_dest("unknown");
         let mut cur = std::io::Cursor::new(data.clone());
         let (body, file, size) = read_body_with_spill(&mut cur, None, 1024, &dest).unwrap();
-        assert!(body.is_empty());
+        assert_eq!(body, data);
         assert_eq!(size, data.len());
         let path = file.expect("body_file set");
         assert_eq!(std::fs::read(&path).unwrap(), data);

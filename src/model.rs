@@ -216,11 +216,14 @@ pub enum Auth {
         token: String,
         #[serde(default)]
         token_secret: String,
-        /// "HMAC-SHA1" (default) or "PLAINTEXT".
+        /// "HMAC-SHA1" (default), "RSA-SHA1" or "PLAINTEXT".
         #[serde(default)]
         signature_method: String,
         #[serde(default)]
         realm: String,
+        /// PEM private key (PKCS#8 or PKCS#1 RSA) used for RSA-SHA1 signing.
+        #[serde(default)]
+        rsa_private_key_pem: String,
     },
     AwsSigV4 {
         #[serde(default)]
@@ -358,6 +361,7 @@ impl Auth {
                 token_secret: String::new(),
                 signature_method: "HMAC-SHA1".into(),
                 realm: String::new(),
+                rsa_private_key_pem: String::new(),
             },
             "edgegrid" => Auth::EdgeGrid {
                 client_token: String::new(),
@@ -1308,6 +1312,9 @@ pub struct Settings {
     /// being buffered in memory. 0 disables streaming (never stream).
     #[serde(default = "default_stream_threshold_bytes")]
     pub stream_threshold_bytes: u64,
+    /// Send `https://` requests over HTTP/3 (QUIC) instead of HTTP/1.1.
+    #[serde(default)]
+    pub http3: bool,
 }
 
 pub const DEFAULT_STREAM_THRESHOLD_BYTES: u64 = 10 * 1024 * 1024;
@@ -1329,6 +1336,7 @@ impl Default for Settings {
             client_key_path: String::new(),
             ca_cert_path: String::new(),
             stream_threshold_bytes: DEFAULT_STREAM_THRESHOLD_BYTES,
+            http3: false,
         }
     }
 }

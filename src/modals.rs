@@ -544,6 +544,7 @@ impl ApiForge {
             }
             Modal::Settings => {
                 let mut s = self.store.settings.clone();
+                let mut browse: Option<CertField> = None;
                 let (res, closed) = modal_window(ctx, "Settings", 480.0, |ui| {
                     let mut changed = false;
                     let mut cancel = false;
@@ -613,6 +614,12 @@ impl ApiForge {
                             changed |= checkbox(ui, &mut s.follow_redirects).changed();
                             ui.end_row();
                             ui.label(
+                                RichText::new("HTTP/3 (QUIC) for https:// requests")
+                                    .color(TEXT_DIM),
+                            );
+                            changed |= checkbox(ui, &mut s.http3).changed();
+                            ui.end_row();
+                            ui.label(
                                 RichText::new("Allow insecure TLS (self-signed certs)")
                                     .color(TEXT_DIM),
                             );
@@ -628,37 +635,52 @@ impl ApiForge {
                             ui.label(
                                 RichText::new("Client certificate PEM (mTLS)").color(TEXT_DIM),
                             );
-                            changed |= text_input(
-                                ui,
-                                &mut s.client_cert_path,
-                                "path/to/client.crt",
-                                false,
-                                Some(260.0),
-                            )
-                            .changed();
+                            ui.horizontal(|ui| {
+                                changed |= text_input(
+                                    ui,
+                                    &mut s.client_cert_path,
+                                    "path/to/client.crt",
+                                    false,
+                                    Some(190.0),
+                                )
+                                .changed();
+                                if secondary_button(ui, "Browse…", true).clicked() {
+                                    browse = Some(CertField::ClientCert);
+                                }
+                            });
                             ui.end_row();
                             ui.label(RichText::new("Client key PEM (mTLS)").color(TEXT_DIM));
-                            changed |= text_input(
-                                ui,
-                                &mut s.client_key_path,
-                                "path/to/client.key",
-                                false,
-                                Some(260.0),
-                            )
-                            .changed();
+                            ui.horizontal(|ui| {
+                                changed |= text_input(
+                                    ui,
+                                    &mut s.client_key_path,
+                                    "path/to/client.key",
+                                    false,
+                                    Some(190.0),
+                                )
+                                .changed();
+                                if secondary_button(ui, "Browse…", true).clicked() {
+                                    browse = Some(CertField::ClientKey);
+                                }
+                            });
                             ui.end_row();
                             ui.label(
                                 RichText::new("Custom CA bundle PEM (extra trusted roots)")
                                     .color(TEXT_DIM),
                             );
-                            changed |= text_input(
-                                ui,
-                                &mut s.ca_cert_path,
-                                "path/to/ca-bundle.pem",
-                                false,
-                                Some(260.0),
-                            )
-                            .changed();
+                            ui.horizontal(|ui| {
+                                changed |= text_input(
+                                    ui,
+                                    &mut s.ca_cert_path,
+                                    "path/to/ca-bundle.pem",
+                                    false,
+                                    Some(190.0),
+                                )
+                                .changed();
+                                if secondary_button(ui, "Browse…", true).clicked() {
+                                    browse = Some(CertField::CaCert);
+                                }
+                            });
                             ui.end_row();
                         });
                     ui.add_space(12.0);
@@ -681,12 +703,163 @@ impl ApiForge {
                     (changed, cancel)
                 });
                 let (changed, cancel) = res;
-                if changed {
+                if let Some(field) = browse {
+                    // Keep whatever was typed before opening the picker.
                     self.store.settings = s;
                     self.touch();
+                    let current = match field {
+                        CertField::ClientCert => self.store.settings.client_cert_path.clone(),
+                        CertField::ClientKey => self.store.settings.client_key_path.clone(),
+                        CertField::CaCert => self.store.settings.ca_cert_path.clone(),
+                    };
+                    let dir = apiforge::files::initial_dir(&current);
+                    self.modal = Some(Modal::FilePicker {
+                        target: field,
+                        dir: dir.to_string_lossy().into_owned(),
+                        show_hidden: false,
+                        error: None,
+                    });
+                } else {
+                    if changed {
+                        self.store.settings = s;
+                        self.touch();
+                    }
+                    if !closed && !cancel {
+                        self.modal = Some(Modal::Settings);
+                    }
                 }
-                if !closed && !cancel {
+            }
+            Modal::FilePicker {
+                target,
+                mut dir,
+                mut show_hidden,
+                error,
+            } => {
+                let mut error = error;
+                let mut browse_dir: Option<String> = None;
+                let mut chosen: Option<String> = None;
+                let title = format!("Choose {}", target.label());
+                let (_, closed) = modal_window(ctx, &title, 640.0, |ui| {
+                    let mut close = false;
+                    ui.horizontal(|ui| {
+                        row_label(ui, "DIR");
+                        let w = (ui.available_width() - 240.0).max(160.0);
+                        text_input(ui, &mut dir, "/path/to/certs", false, Some(w));
+                        if secondary_button(ui, "Go", true).clicked() {
+                            browse_dir = Some(dir.clone());
+                        }
+                        if secondary_button(ui, "Up", true).clicked() {
+                            let p = apiforge::files::parent_dir(std::path::Path::new(&dir));
+                            browse_dir = Some(p.to_string_lossy().into_owned());
+                        }
+                        if secondary_button(ui, "Home", true).clicked() {
+                            let p = apiforge::files::initial_dir("");
+                            browse_dir = Some(p.to_string_lossy().into_owned());
+                        }
+                        if ghost_button(ui, "Close", true).clicked() {
+                            close = true;
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} — pick a PEM file (directories open on click)",
+                                target.label()
+                            ))
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                        );
+                        let mut sh = show_hidden;
+                        if checkbox(ui, &mut sh).changed() {
+                            show_hidden = sh;
+                        }
+                        ui.label(RichText::new("Show hidden").size(11.0).color(TEXT_DIM));
+                    });
+                    if let Some(err) = &error {
+                        ui.label(RichText::new(err).size(11.5).color(ERR));
+                    }
+                    ui.add_space(4.0);
+                    let path = std::path::PathBuf::from(&dir);
+                    match apiforge::files::list_dir(&path, show_hidden) {
+                        Ok(entries) => {
+                            ScrollArea::vertical()
+                                .id_salt("file-picker-list")
+                                .max_height(320.0)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    if entries.is_empty() {
+                                        ui.label(
+                                            RichText::new("(empty directory)")
+                                                .size(11.5)
+                                                .color(TEXT_FAINT),
+                                        );
+                                    }
+                                    for (name, is_dir) in entries {
+                                        let label = if is_dir {
+                                            format!("[dir]  {name}")
+                                        } else if apiforge::files::is_pem_like(&name) {
+                                            format!("[pem]  {name}")
+                                        } else {
+                                            format!("       {name}")
+                                        };
+                                        if ui
+                                            .selectable_label(
+                                                false,
+                                                RichText::new(label).monospace(),
+                                            )
+                                            .clicked()
+                                        {
+                                            let p = apiforge::files::join_entry(&path, &name);
+                                            let s = p.to_string_lossy().into_owned();
+                                            if is_dir {
+                                                browse_dir = Some(s);
+                                            } else {
+                                                chosen = Some(s);
+                                            }
+                                        }
+                                    }
+                                });
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                        }
+                    }
+                    (close, browse_dir.clone(), chosen.clone())
+                });
+                // (close/web fields are captured by reference; state resumes below)
+                let _ = closed;
+                if let Some(p) = browse_dir {
+                    let pb = std::path::PathBuf::from(&p);
+                    if pb.is_dir() {
+                        dir = p;
+                        error = None;
+                    } else {
+                        error = Some(format!("Not a directory: {p}"));
+                    }
+                    self.modal = Some(Modal::FilePicker {
+                        target,
+                        dir,
+                        show_hidden,
+                        error,
+                    });
+                } else if let Some(file) = chosen {
+                    match target {
+                        CertField::ClientCert => self.store.settings.client_cert_path = file,
+                        CertField::ClientKey => self.store.settings.client_key_path = file,
+                        CertField::CaCert => self.store.settings.ca_cert_path = file,
+                    }
+                    self.touch();
                     self.modal = Some(Modal::Settings);
+                } else if closed {
+                    self.modal = Some(Modal::Settings);
+                } else {
+                    self.modal = Some(Modal::FilePicker {
+                        target,
+                        dir,
+                        show_hidden,
+                        error,
+                    });
                 }
             }
             Modal::Runner => {
@@ -3197,6 +3370,7 @@ impl ApiForge {
                 mut request_json,
                 mut metadata,
                 mut proto_source,
+                mut proto_includes,
                 reply,
                 call_error,
             } => {
@@ -3254,6 +3428,18 @@ impl ApiForge {
                         true,
                         Some(pw),
                     );
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "IMPORTS");
+                        let w = (ui.available_width() - 8.0).max(160.0);
+                        text_input(
+                            ui,
+                            &mut proto_includes,
+                            "include dirs for import \"...\" (colon-separated, e.g. /path/to/protos)",
+                            false,
+                            Some(w),
+                        );
+                    });
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Uses gRPC server reflection (v1, falls back to v1alpha) — or paste .proto source above and Load .proto to compile descriptors locally (services, methods, request templates). Unary and streaming calls with JSON request/response via dynamic protobuf descriptors.")
@@ -3436,7 +3622,11 @@ impl ApiForge {
                         }
                     }
                 } else if load_proto {
-                    match apiforge::grpc::fetch_schema_from_proto(&target, &proto_source) {
+                    match apiforge::grpc::fetch_schema_from_proto_with_includes(
+                        &target,
+                        &proto_source,
+                        &proto_includes,
+                    ) {
                         Ok(sch) => {
                             selected = 0;
                             request_json = sch
@@ -3483,6 +3673,7 @@ impl ApiForge {
                         request_json,
                         metadata,
                         proto_source,
+                        proto_includes,
                         reply,
                         call_error,
                     });
@@ -3743,6 +3934,7 @@ impl ApiForge {
                 mut error,
                 mut relays,
                 mut encrypt_to,
+                mut expires_at,
                 mut nostr_link,
                 mut nostr_msg,
                 mut delete_armed,
@@ -3833,6 +4025,18 @@ impl ApiForge {
                             ui,
                             &mut encrypt_to,
                             "recipient x-only pubkey hex (NIP-44) — leave empty for a public plaintext bundle",
+                            false,
+                            Some(w),
+                        );
+                    });
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "EXPIRES");
+                        let w = (ui.available_width() - 8.0).max(180.0);
+                        text_input(
+                            ui,
+                            &mut expires_at,
+                            "optional NIP-40 expiration — Unix seconds in the future (e.g. 1800000000)",
                             false,
                             Some(w),
                         );
@@ -3933,7 +4137,7 @@ impl ApiForge {
                 let (do_publish, do_import, do_delete, close) = res;
                 let mut imported = false;
                 if do_publish {
-                    match self.publish_workspace_to_nostr(&relays, &encrypt_to) {
+                    match self.publish_workspace_to_nostr(&relays, &encrypt_to, &expires_at) {
                         Ok(link) => {
                             let (event_id, published_relays) =
                                 apiforge::nostr::parse_share_link(&link).unwrap_or_default();
@@ -4016,6 +4220,7 @@ impl ApiForge {
                         error,
                         relays,
                         encrypt_to,
+                        expires_at,
                         nostr_link,
                         nostr_msg,
                         delete_armed,

@@ -2,10 +2,12 @@
 
 pub mod auth;
 pub mod codegen;
+pub mod files;
 pub mod gqlws;
 pub mod graphql;
 pub mod grpc;
 pub mod http;
+pub mod http3;
 pub mod import_export;
 pub mod jsonfmt;
 pub mod mock;

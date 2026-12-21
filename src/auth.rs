@@ -101,6 +101,7 @@ pub struct OAuth1Config {
     pub token_secret: String,
     pub signature_method: String,
     pub realm: String,
+    pub rsa_private_key_pem: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -234,6 +235,7 @@ pub fn apply(auth: &Auth, bag: &VarBag, settings: &Settings) -> Result<AppliedAu
             token_secret,
             signature_method,
             realm,
+            rsa_private_key_pem,
         } => {
             out.plan = AuthPlan::OAuth1(OAuth1Config {
                 consumer_key: r(consumer_key),
@@ -242,6 +244,7 @@ pub fn apply(auth: &Auth, bag: &VarBag, settings: &Settings) -> Result<AppliedAu
                 token_secret: r(token_secret),
                 signature_method: r(signature_method),
                 realm: r(realm),
+                rsa_private_key_pem: r(rsa_private_key_pem),
             });
         }
         Auth::Ntlm {
@@ -1250,7 +1253,7 @@ pub fn wait_for_oauth_code(
 
 struct OAuthBrowserFlow {
     pending: bool,
-    result: Option<Result<String, String>>,
+    result: Option<Result<OAuthTokens, String>>,
 }
 
 fn oauth_flow_state() -> &'static Mutex<OAuthBrowserFlow> {
@@ -1261,6 +1264,21 @@ fn oauth_flow_state() -> &'static Mutex<OAuthBrowserFlow> {
             result: None,
         })
     })
+}
+
+/// Wait for the localhost callback, then exchange the code for the full token set
+/// (access token + refresh token + expires_in when the endpoint returns them).
+/// `timeout` bounds only the callback wait.
+pub fn oauth_browser_exchange(
+    auth: &Auth,
+    bag: &VarBag,
+    settings: &Settings,
+    redirect_uri: &str,
+    expected_state: &str,
+    timeout: Duration,
+) -> Result<OAuthTokens, String> {
+    let code = wait_for_oauth_code(redirect_uri, expected_state, timeout)?;
+    request_oauth_token(auth, bag, settings, Some(&code), false)
 }
 
 /// Start the browser authorization-code flow in the background.
@@ -1297,8 +1315,14 @@ pub fn start_oauth_browser_flow(
     let settings_c = settings.clone();
     let state_c = state_token.clone();
     std::thread::spawn(move || {
-        let outcome = wait_for_oauth_code(&redirect, &state_c, Duration::from_secs(180))
-            .and_then(|code| fetch_oauth_token(&auth_c, &bag_c, &settings_c, Some(&code)));
+        let outcome = oauth_browser_exchange(
+            &auth_c,
+            &bag_c,
+            &settings_c,
+            &redirect,
+            &state_c,
+            Duration::from_secs(180),
+        );
         if let Ok(mut st) = oauth_flow_state().lock() {
             st.pending = false;
             st.result = Some(outcome);
@@ -1316,7 +1340,7 @@ pub fn oauth_browser_pending() -> bool {
 }
 
 /// Take the finished browser flow result, if any (returns it once).
-pub fn poll_oauth_browser_flow() -> Option<Result<String, String>> {
+pub fn poll_oauth_browser_flow() -> Option<Result<OAuthTokens, String>> {
     let mut st = oauth_flow_state().lock().ok()?;
     if st.pending {
         return None;
@@ -1411,6 +1435,120 @@ mod oauth_browser_tests {
         let err = wait_for_oauth_code(&redirect, "st x", Duration::from_secs(3)).unwrap_err();
         client2.join().unwrap();
         assert!(err.to_lowercase().contains("state mismatch"), "{err}");
+    }
+
+    #[test]
+    fn browser_exchange_stores_refresh_token_and_expiry() {
+        use std::net::TcpListener;
+        let token_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let token_addr = token_listener.local_addr().unwrap();
+        let token_srv = std::thread::spawn(move || {
+            let (mut sock, _) = token_listener.accept().unwrap();
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 1024];
+            sock.set_read_timeout(Some(Duration::from_millis(400))).ok();
+            loop {
+                match sock.read(&mut tmp) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        buf.extend_from_slice(&tmp[..n]);
+                        let s = String::from_utf8_lossy(&buf);
+                        if let Some(p) = s.find("\r\n\r\n") {
+                            let clen = s[..p]
+                                .lines()
+                                .find_map(|l| {
+                                    let (k, v) = l.split_once(':')?;
+                                    if k.eq_ignore_ascii_case("content-length") {
+                                        v.trim().parse::<usize>().ok()
+                                    } else {
+                                        None
+                                    }
+                                })
+                                .unwrap_or(0);
+                            if buf.len() >= p + 4 + clen {
+                                break;
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            let req = String::from_utf8_lossy(&buf).to_string();
+            let body = r#"{"access_token":"at-1","refresh_token":"rt-1","expires_in":900,"token_type":"Bearer"}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = sock.write_all(resp.as_bytes());
+            req
+        });
+        let cb_port = {
+            let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let redirect = format!("http://127.0.0.1:{cb_port}/callback");
+        let state = "afbrowserstate";
+        let mut a = auth_code();
+        if let Auth::OAuth2 {
+            token_url,
+            redirect_uri,
+            ..
+        } = &mut a
+        {
+            *token_url = format!("http://{token_addr}/token");
+            *redirect_uri = redirect.clone();
+        }
+        let cb_client = std::thread::spawn({
+            let redirect = redirect.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(200));
+                let mut s = std::net::TcpStream::connect(("127.0.0.1", cb_port)).unwrap();
+                s.write_all(
+                    format!(
+                        "GET /callback?code=authcode123&state={state} HTTP/1.1\r\nHost: x\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+                let mut buf = [0u8; 512];
+                let _ = s.read(&mut buf);
+                let _ = redirect;
+            }
+        });
+        let before = now_secs();
+        let tokens = oauth_browser_exchange(
+            &a,
+            &VarBag::default(),
+            &Settings::default(),
+            &redirect,
+            state,
+            Duration::from_secs(4),
+        )
+        .unwrap();
+        cb_client.join().unwrap();
+        let req = token_srv.join().unwrap();
+        let lower = req.to_ascii_lowercase();
+        assert!(lower.contains("grant_type=authorization_code"), "{req}");
+        assert!(req.contains("code=authcode123"), "{req}");
+        assert_eq!(tokens.access_token, "at-1");
+        assert_eq!(tokens.refresh_token, "rt-1");
+        assert_eq!(tokens.expires_in, Some(900));
+        let mut applied = a.clone();
+        apply_oauth_tokens(&mut applied, tokens);
+        match &applied {
+            Auth::OAuth2 {
+                token,
+                refresh_token,
+                expires_at,
+                ..
+            } => {
+                assert_eq!(token, "at-1");
+                assert_eq!(refresh_token, "rt-1");
+                assert!(*expires_at >= before + 900 && *expires_at <= now_secs() + 901);
+            }
+            other => panic!("expected OAuth2, got {other:?}"),
+        }
     }
 
     #[test]
@@ -2482,17 +2620,202 @@ pub fn oauth1_base_string(
     (base, normalized)
 }
 
-fn oauth1_sign(cfg: &OAuth1Config, base_string: &str) -> String {
+fn oauth1_sign(cfg: &OAuth1Config, base_string: &str) -> Result<String, String> {
     let signing_key = format!(
         "{}&{}",
         oauth_percent_encode(&cfg.consumer_secret),
         oauth_percent_encode(&cfg.token_secret)
     );
     if cfg.signature_method.eq_ignore_ascii_case("PLAINTEXT") {
-        return signing_key;
+        return Ok(signing_key);
+    }
+    if cfg.signature_method.eq_ignore_ascii_case("RSA-SHA1") {
+        let sig = oauth1_rsa_sha1_sign(&cfg.rsa_private_key_pem, base_string.as_bytes())?;
+        return Ok(base64_encode(&sig));
     }
     let mac = hmac_sha1(signing_key.as_bytes(), base_string.as_bytes());
-    base64_encode(&mac)
+    Ok(base64_encode(&mac))
+}
+
+// --- RSA-SHA1 (RSASSA-PKCS1-v1_5 with SHA-1) ---------------------------------
+// ring only exposes SHA-1 RSA for verification, so signing is implemented
+// directly: PKCS#1 v1.5 DigestInfo encoding + BigUint modular exponentiation.
+
+/// Read one DER TLV; returns `(tag, value)` and advances `pos`.
+fn der_tlv<'a>(input: &'a [u8], pos: &mut usize) -> Result<(u8, &'a [u8]), String> {
+    if *pos + 2 > input.len() {
+        return Err("truncated DER".into());
+    }
+    let tag = input[*pos];
+    *pos += 1;
+    let first = input[*pos];
+    *pos += 1;
+    let len = if first & 0x80 != 0 {
+        let n = (first & 0x7f) as usize;
+        if n == 0 || n > 4 || *pos + n > input.len() {
+            return Err("unsupported DER length".into());
+        }
+        let mut l = 0usize;
+        for _ in 0..n {
+            l = (l << 8) | input[*pos] as usize;
+            *pos += 1;
+        }
+        l
+    } else {
+        first as usize
+    };
+    if *pos + len > input.len() {
+        return Err("truncated DER value".into());
+    }
+    let val = &input[*pos..*pos + len];
+    *pos += len;
+    Ok((tag, val))
+}
+
+fn der_uint(bytes: &[u8]) -> num_bigint::BigUint {
+    let trimmed = match bytes.iter().position(|b| *b != 0) {
+        Some(i) => &bytes[i..],
+        None => &[][..],
+    };
+    num_bigint::BigUint::from_bytes_be(trimmed)
+}
+
+/// Parse an RSA private key PEM (PKCS#8 "PRIVATE KEY" or PKCS#1 "RSA PRIVATE KEY")
+/// into `(modulus, public_exponent, private_exponent)`.
+pub fn rsa_private_key_from_pem(
+    pem: &str,
+) -> Result<
+    (
+        num_bigint::BigUint,
+        num_bigint::BigUint,
+        num_bigint::BigUint,
+    ),
+    String,
+> {
+    let normalized = pem.replace("\\n", "\n");
+    let trimmed = normalized.trim();
+    let is_pkcs1 = trimmed.contains("BEGIN RSA PRIVATE KEY");
+    let body: String = trimmed
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("-----"))
+        .flat_map(|l| l.chars())
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if body.is_empty() {
+        return Err("RSA-SHA1: private key PEM is empty".into());
+    }
+    let der = base64_decode(&body)
+        .ok_or_else(|| "RSA-SHA1: private key PEM is not valid base64".to_string())?;
+    let mut pos = 0usize;
+    let (tag, seq) = der_tlv(&der, &mut pos).map_err(|e| format!("RSA-SHA1: {e}"))?;
+    if tag != 0x30 {
+        return Err("RSA-SHA1: private key is not a DER SEQUENCE".into());
+    }
+    let key_seq: &[u8] = if is_pkcs1 {
+        seq
+    } else {
+        // PKCS#8: INTEGER version, SEQUENCE algorithm, OCTET STRING privateKey
+        let mut p = 0usize;
+        let (_v_tag, _v) = der_tlv(seq, &mut p).map_err(|e| format!("RSA-SHA1: {e}"))?;
+        let (_a_tag, _a) = der_tlv(seq, &mut p).map_err(|e| format!("RSA-SHA1: {e}"))?;
+        let (o_tag, o) = der_tlv(seq, &mut p).map_err(|e| format!("RSA-SHA1: {e}"))?;
+        if o_tag != 0x04 {
+            return Err("RSA-SHA1: PKCS#8 key has no privateKey OCTET STRING".into());
+        }
+        o
+    };
+    let mut p = 0usize;
+    let (t, inner) = der_tlv(key_seq, &mut p).map_err(|e| format!("RSA-SHA1: {e}"))?;
+    if t != 0x30 {
+        return Err("RSA-SHA1: RSAPrivateKey is not a DER SEQUENCE".into());
+    }
+    let mut ip = 0usize;
+    let mut ints = Vec::new();
+    for _ in 0..4 {
+        let (it, iv) = der_tlv(inner, &mut ip).map_err(|e| format!("RSA-SHA1: {e}"))?;
+        if it != 0x02 {
+            return Err("RSA-SHA1: RSAPrivateKey has a non-INTEGER field".into());
+        }
+        ints.push(iv);
+    }
+    // version, modulus, publicExponent, privateExponent
+    let n = der_uint(ints[1]);
+    let e = der_uint(ints[2]);
+    let d = der_uint(ints[3]);
+    if n.bits() < 1024 {
+        return Err("RSA-SHA1: RSA key is too small (need >= 1024 bits)".into());
+    }
+    Ok((n, e, d))
+}
+
+/// RSASSA-PKCS1-v1_5 SHA-1 signature over `message` using a PEM private key.
+pub fn oauth1_rsa_sha1_sign(private_key_pem: &str, message: &[u8]) -> Result<Vec<u8>, String> {
+    if private_key_pem.trim().is_empty() {
+        return Err("OAuth 1.0 RSA-SHA1: private key PEM is required".into());
+    }
+    let (n, _e, d) = rsa_private_key_from_pem(private_key_pem)?;
+    let k = n.bits().div_ceil(8) as usize;
+    // DigestInfo prefix for SHA-1 (RFC 8017 §9.2 notes).
+    const PREFIX: [u8; 15] = [
+        0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14,
+    ];
+    let digest = sha1(message);
+    let t_len = PREFIX.len() + digest.len();
+    if k < t_len + 11 {
+        return Err("RSA-SHA1: RSA key too short for a SHA-1 signature".into());
+    }
+    let mut em = Vec::with_capacity(k);
+    em.push(0x00);
+    em.push(0x01);
+    em.resize(k - t_len - 1, 0xff);
+    em.push(0x00);
+    em.extend_from_slice(&PREFIX);
+    em.extend_from_slice(&digest);
+    let m = num_bigint::BigUint::from_bytes_be(&em);
+    let s = m.modpow(&d, &n);
+    let mut out = s.to_bytes_be();
+    if out.len() < k {
+        let mut padded = vec![0u8; k - out.len()];
+        padded.extend_from_slice(&out);
+        out = padded;
+    }
+    Ok(out)
+}
+
+/// Verify an RSASSA-PKCS1-v1_5 SHA-1 signature (used by tests).
+pub fn rsa_sha1_verify(
+    n: &num_bigint::BigUint,
+    e: &num_bigint::BigUint,
+    message: &[u8],
+    sig: &[u8],
+) -> bool {
+    let k = n.bits().div_ceil(8) as usize;
+    if sig.len() != k {
+        return false;
+    }
+    let s = num_bigint::BigUint::from_bytes_be(sig);
+    let mut em = s.modpow(e, n).to_bytes_be();
+    if em.len() < k {
+        let mut padded = vec![0u8; k - em.len()];
+        padded.extend_from_slice(&em);
+        em = padded;
+    }
+    const PREFIX: [u8; 15] = [
+        0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14,
+    ];
+    let digest = sha1(message);
+    let t_len = PREFIX.len() + digest.len();
+    if k < t_len + 11 {
+        return false;
+    }
+    let mut expected = Vec::with_capacity(k);
+    expected.push(0x00);
+    expected.push(0x01);
+    expected.resize(k - t_len - 1, 0xff);
+    expected.push(0x00);
+    expected.extend_from_slice(&PREFIX);
+    expected.extend_from_slice(&digest);
+    em.len() == expected.len() && em == expected
 }
 
 fn oauth1_now_nonce() -> (u64, String) {
@@ -2558,6 +2881,8 @@ fn oauth1_authorization_with(
             "oauth_signature_method".into(),
             if cfg.signature_method.eq_ignore_ascii_case("PLAINTEXT") {
                 "PLAINTEXT".into()
+            } else if cfg.signature_method.eq_ignore_ascii_case("RSA-SHA1") {
+                "RSA-SHA1".into()
             } else {
                 "HMAC-SHA1".into()
             },
@@ -2569,7 +2894,7 @@ fn oauth1_authorization_with(
     let mut all = params.clone();
     all.extend(oauth_params.iter().cloned());
     let (base_string, _normalized) = oauth1_base_string(method, &base_uri, &all);
-    let signature = oauth1_sign(cfg, &base_string);
+    let signature = oauth1_sign(cfg, &base_string)?;
     let mut header = String::from("OAuth ");
     if !cfg.realm.trim().is_empty() {
         header.push_str(&format!(
@@ -2724,6 +3049,7 @@ mod oauth1_tests {
             token_secret: "ts".into(),
             signature_method: "HMAC-SHA1".into(),
             realm: "Example".into(),
+            rsa_private_key_pem: String::new(),
         };
         let h1 = oauth1_authorization_with(
             &cfg,
@@ -2817,6 +3143,7 @@ mod oauth1_tests {
                 token_secret: "ts".into(),
                 signature_method: "HMAC-SHA1".into(),
                 realm: String::new(),
+                rsa_private_key_pem: String::new(),
             },
             &VarBag::default(),
             &Settings::default(),
@@ -2824,6 +3151,107 @@ mod oauth1_tests {
         .unwrap();
         assert!(matches!(applied.plan, AuthPlan::OAuth1(_)));
         assert!(applied.headers.is_empty());
+    }
+
+    #[test]
+    fn rsa_sha1_signing_produces_valid_pkcs1_v15_signature() {
+        let pem = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/asap_test_key.pem"
+        ))
+        .unwrap();
+        let (n, e, _d) = rsa_private_key_from_pem(&pem).unwrap();
+        let msg = b"GET&https%3A%2F%2Fapi.example.com%2F&a%3Db";
+        let sig = oauth1_rsa_sha1_sign(&pem, msg).unwrap();
+        assert_eq!(sig.len(), n.bits().div_ceil(8) as usize);
+        assert!(rsa_sha1_verify(&n, &e, msg, &sig));
+        // Independent check: the same signature must verify with OpenSSL.
+        let have_openssl = std::process::Command::new("openssl")
+            .arg("version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if have_openssl {
+            let dir =
+                std::env::temp_dir().join(format!("apiforge-oauth1-rsa-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let input_path = dir.join("input.txt");
+            let sig_path = dir.join("sig.bin");
+            std::fs::write(&input_path, msg).unwrap();
+            std::fs::write(&sig_path, &sig).unwrap();
+            let pub_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/asap_test_pub.pem");
+            let out = std::process::Command::new("openssl")
+                .arg("dgst")
+                .arg("-sha1")
+                .arg("-verify")
+                .arg(&pub_path)
+                .arg("-signature")
+                .arg(&sig_path)
+                .arg(&input_path)
+                .output()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            assert!(
+                out.status.success()
+                    && String::from_utf8_lossy(&out.stdout).contains("Verified OK"),
+                "openssl verify failed: stdout={} stderr={}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        assert!(!rsa_sha1_verify(&n, &e, b"different message", &sig));
+        // A tampered signature must not verify.
+        let mut bad = sig.clone();
+        bad[0] ^= 0x01;
+        assert!(!rsa_sha1_verify(&n, &e, msg, &bad));
+
+        // Full header: RSA-SHA1 method name + signature over the RFC 5849 base string.
+        let cfg = OAuth1Config {
+            consumer_key: "ck".into(),
+            consumer_secret: "cs".into(),
+            token: "tok".into(),
+            token_secret: "ts".into(),
+            signature_method: "RSA-SHA1".into(),
+            realm: String::new(),
+            rsa_private_key_pem: pem.clone(),
+        };
+        let h = oauth1_authorization_with(
+            &cfg,
+            "GET",
+            "https://api.example.com/resource?b=2&a=1",
+            b"",
+            None,
+            1_700_000_000,
+            "rsanonce",
+        )
+        .unwrap();
+        assert!(h.contains("oauth_signature_method=\"RSA-SHA1\""), "{h}");
+        let (base_uri, mut params) = oauth1_url_parts("https://api.example.com/resource?b=2&a=1");
+        for (k, v) in [
+            ("oauth_consumer_key", "ck"),
+            ("oauth_nonce", "rsanonce"),
+            ("oauth_signature_method", "RSA-SHA1"),
+            ("oauth_timestamp", "1700000000"),
+            ("oauth_token", "tok"),
+            ("oauth_version", "1.0"),
+        ] {
+            params.push((k.into(), v.into()));
+        }
+        let (base, _) = oauth1_base_string("GET", &base_uri, &params);
+        let expected = base64_encode(&oauth1_rsa_sha1_sign(&pem, base.as_bytes()).unwrap());
+        assert!(
+            h.contains(&format!(
+                "oauth_signature=\"{}\"",
+                oauth_percent_encode(&expected)
+            )),
+            "{h}"
+        );
+        // Missing key → clear error.
+        let mut nokey = cfg.clone();
+        nokey.rsa_private_key_pem = String::new();
+        let err = oauth1_authorization(&nokey, "GET", "https://x.test/", b"", None).unwrap_err();
+        assert!(err.contains("private key"), "{err}");
     }
 }
 

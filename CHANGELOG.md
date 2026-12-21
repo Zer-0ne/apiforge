@@ -5,6 +5,29 @@ All notable changes to ApiForge are documented here. Format loosely follows
 
 ## [0.1.0] — Unreleased / initial open-source release
 
+### Added (post-0.1.0 batch 8)
+- HTTP/3 (QUIC): `Settings.http3` toggle sends `https://` requests over HTTP/3 using quinn +
+  h3 (`src/http3.rs`), with custom CA bundle, mTLS client cert/key, `insecure_tls`, timeout and
+  redirect following; large bodies reuse the disk-spill path. Live test `tests/http3_live.rs`
+  spins a local quinn/h3 server (test fixtures) covering GET/POST/redirect/custom-CA/insecure.
+- OAuth 1.0 RSA-SHA1: pure-Rust RSASSA-PKCS1-v1_5 SHA-1 signing (DER key parse + BigUint
+  modexp; PKCS#8/PKCS#1 PEM), `RSA-SHA1` option + private key field in the auth editor;
+  verified against OpenSSL in tests.
+- OAuth2 browser auth-code flow now stores the full token response (`access_token`,
+  `refresh_token`, `expires_in`) so auto-refresh works after a browser login.
+- Proxy interceptor: `CONNECT` is tunneled as a raw TCP relay (HTTPS end-to-end; capture entry
+  records target + byte counts) and chunked request bodies are decoded before forwarding.
+- Spilled responses keep the first 1 MiB in memory (`SPILL_HEAD_BYTES`) so post-response
+  scripts and saved examples see a body prefix instead of an empty string.
+- gRPC `.proto` imports resolve from include directories (`IMPORTS` field in the gRPC modal;
+  colon/semicolon-separated paths).
+- Nostr sharing: optional NIP-40 `expiration` tag from the Share modal (`EXPIRES`, Unix seconds
+  in the future).
+- Settings: built-in PEM file picker (`Browse…`) for mTLS client cert/key and custom CA paths
+  (`src/files.rs`, directory browser modal).
+- README: documented Postman Collection v1 import and Swagger 2.0 export (already shipped) and
+  refreshed the honest-scope list.
+
 ### Added (post-0.1.0 batch 7)
 - Nostr sharing: NIP-19 bech32 encoders/decoders (`nevent`, `naddr`, `npub`, `nsec`, TLV
   relay/author/kind hints); share links now use `apiforge://nostr/nevent...` and the importer

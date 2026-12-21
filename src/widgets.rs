@@ -1074,6 +1074,7 @@ pub fn auth_editor(
             token_secret,
             signature_method,
             realm,
+            rsa_private_key_pem,
         } => {
             ui.label(
                 RichText::new("CONSUMER KEY")
@@ -1113,6 +1114,8 @@ pub fn auth_editor(
             );
             let current = if signature_method.eq_ignore_ascii_case("PLAINTEXT") {
                 "PLAINTEXT"
+            } else if signature_method.eq_ignore_ascii_case("RSA-SHA1") {
+                "RSA-SHA1"
             } else {
                 "HMAC-SHA1"
             };
@@ -1120,7 +1123,7 @@ pub fn auth_editor(
                 .selected_text(current)
                 .width(w)
                 .show_ui(ui, |ui| {
-                    for m in ["HMAC-SHA1", "PLAINTEXT"] {
+                    for m in ["HMAC-SHA1", "RSA-SHA1", "PLAINTEXT"] {
                         if ui.selectable_label(current == m, m).clicked() && current != m {
                             *signature_method = m.to_string();
                             dirty = true;
@@ -1128,6 +1131,22 @@ pub fn auth_editor(
                     }
                 });
             ui.add_space(4.0);
+            if current == "RSA-SHA1" {
+                ui.label(
+                    RichText::new("RSA PRIVATE KEY PEM (PKCS#8 or PKCS#1, used for RSA-SHA1)")
+                        .font(FontId::new(10.5, semibold_family()))
+                        .color(TEXT_FAINT),
+                );
+                dirty |= text_input(
+                    ui,
+                    rsa_private_key_pem,
+                    "-----BEGIN PRIVATE KEY-----",
+                    false,
+                    Some(w),
+                )
+                .changed();
+                ui.add_space(4.0);
+            }
             ui.label(
                 RichText::new("REALM (optional)")
                     .font(FontId::new(10.5, semibold_family()))
@@ -1281,10 +1300,7 @@ fn collect_oauth_fetch(
             if let Some(res) = auth_lib::poll_oauth_browser_flow() {
                 match res {
                     Ok(tok) => {
-                        fetched = Some(auth_lib::OAuthTokens {
-                            access_token: tok,
-                            ..Default::default()
-                        });
+                        fetched = Some(tok);
                         flow_err.clear();
                     }
                     Err(e) => flow_err = e,
