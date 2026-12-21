@@ -64,6 +64,14 @@ impl Method {
             Method::OPTIONS => "OPTIONS",
         }
     }
+
+    /// Parse an HTTP method name (case-insensitive); None for unknown verbs.
+    pub fn parse(s: &str) -> Option<Method> {
+        Method::ALL
+            .iter()
+            .copied()
+            .find(|m| m.as_str().eq_ignore_ascii_case(s.trim()))
+    }
 }
 
 impl std::fmt::Display for Method {
@@ -1361,6 +1369,24 @@ pub struct Store {
     pub monitors: Vec<Monitor>,
     #[serde(default)]
     pub settings: Settings,
+    /// Saved golden (contract) responses keyed by request id (or `tab:<id>`).
+    #[serde(default)]
+    pub goldens: BTreeMap<String, GoldenResponse>,
+    /// Unlocked vault secrets (never serialised to disk or exports).
+    #[serde(skip)]
+    pub vault: BTreeMap<String, String>,
+}
+
+/// Golden contract snapshot saved for a request.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct GoldenResponse {
+    pub status: u16,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub saved_at: u64,
+    #[serde(default)]
+    pub content_type: Option<String>,
 }
 
 pub const STORE_VERSION: u32 = 3;
@@ -1561,6 +1587,8 @@ fn migrate_v1(old: V1Store) -> Store {
         cookies: Vec::new(),
         monitors: Vec::new(),
         settings: old.settings,
+        goldens: BTreeMap::new(),
+        vault: BTreeMap::new(),
     };
     store.normalize();
     store
@@ -1717,6 +1745,8 @@ impl Store {
             cookies: Vec::new(),
             monitors: Vec::new(),
             settings: Settings::default(),
+            goldens: BTreeMap::new(),
+            vault: BTreeMap::new(),
         }
     }
 
@@ -1797,6 +1827,7 @@ impl Store {
             .filter(|v| v.enabled && !v.key.trim().is_empty())
             .map(|v| (v.key.trim().to_string(), v.value.clone()))
             .collect();
+        bag.vault = self.vault.clone();
         bag
     }
 
@@ -1973,6 +2004,8 @@ pub struct VarBag {
     pub environment: BTreeMap<String, String>,
     pub collection: BTreeMap<String, String>,
     pub globals: BTreeMap<String, String>,
+    /// Unlocked vault secrets, referenced as `{{vault:NAME}}` (default `vault` scope).
+    pub vault: BTreeMap<String, String>,
 }
 
 impl VarBag {
@@ -1983,6 +2016,7 @@ impl VarBag {
             "environment" => Some(&self.environment),
             "collection" => Some(&self.collection),
             "global" | "globals" => Some(&self.globals),
+            "vault" => Some(&self.vault),
             _ => None,
         }
     }
@@ -2000,6 +2034,9 @@ impl VarBag {
 
     pub fn lookup(&self, key: &str) -> Option<&str> {
         let key = key.trim();
+        if let Some(name) = key.strip_prefix("vault:") {
+            return self.vault.get(name.trim()).map(|s| s.as_str());
+        }
         self.local
             .get(key)
             .or_else(|| self.data.get(key))
@@ -2477,5 +2514,40 @@ mod tests {
         let asap_defaults: Auth = serde_json::from_str(r#"{"type":"asap"}"#).unwrap();
         assert_eq!(asap_defaults, Auth::from_type_key("asap"));
         assert!(asap.is_configured());
+    }
+
+    #[test]
+    fn vault_secrets_resolve_and_are_never_serialized() {
+        let mut store = Store::default();
+        store.vault.insert("api_key".into(), "sk-secret-123".into());
+        let mut bag = store.var_bag_for(None);
+        assert_eq!(
+            bag.resolve("Bearer {{vault:api_key}}"),
+            "Bearer sk-secret-123"
+        );
+        assert_eq!(bag.lookup("vault:api_key"), Some("sk-secret-123"));
+        assert_eq!(bag.resolve("{{vault:missing}}"), "{{vault:missing}}");
+        // A vault scope import keeps the secrets in the bag.
+        bag.vault.insert("db".into(), "pw".into());
+        assert_eq!(bag.resolve("{{vault:db}}"), "pw");
+
+        let json = serde_json::to_string(&store).unwrap();
+        assert!(!json.contains("sk-secret-123"), "{json}");
+        assert!(!json.contains("\"vault\""), "{json}");
+
+        // Goldens persist in the store and roundtrip.
+        store.goldens.insert(
+            "req_x".into(),
+            GoldenResponse {
+                status: 200,
+                body: "{\"a\":1}".into(),
+                saved_at: 5,
+                content_type: Some("application/json".into()),
+            },
+        );
+        let json2 = serde_json::to_string(&store).unwrap();
+        let back: Store = serde_json::from_str(&json2).unwrap();
+        assert_eq!(back.goldens.get("req_x").unwrap().body, "{\"a\":1}");
+        assert!(back.vault.is_empty());
     }
 }

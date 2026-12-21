@@ -5,6 +5,23 @@ All notable changes to ApiForge are documented here. Format loosely follows
 
 ## [0.1.0] — Unreleased / initial open-source release
 
+### Added (post-0.1.0 batch 9) — differentiators no competitor ships locally
+- Golden response snapshots / contract diffs (`src/golden.rs`): save a golden per request and
+  diff every later response — JSON structural diff with paths (`$.user.name: "old" → "new"`),
+  line diff for text bodies, status comparison; badge chip in the response bar + modal diff view.
+- Proxy capture → saved collection + background replay (`proxy::capture_to_collection`,
+  `proxy::replay_entries`): captured requests keep query params, filtered headers and request
+  bodies; CONNECT tunnels skipped; Proxy modal gets `Import to collection`, `Replay`, and a
+  last-replay summary.
+- Encrypted secret vault (`src/vault.rs`): PBKDF2-HMAC-SHA256 → ChaCha20 → HMAC-SHA256
+  (encrypt-then-MAC, 0600 file), `{{vault:NAME}}` resolution in every variable scope, Vault modal
+  (create/unlock/edit/save/lock), secrets never serialised to store/history/exports, workspace
+  bundle literal redaction, `APIFORGE_VAULT_PASSPHRASE` for CLI.
+- Headless CLI runner (`src/cli.rs`, `apiforge run|collections|--version|--help`): env
+  selection, iterations, data files, delays, JSON/CSV reports, `--output`, exit codes 0/1/2,
+  HTTP ≥ 400 counts as failure in CLI reports; end-to-end tests in `tests/cli_live.rs`.
+- README/CHANGELOG refreshed; tests now 203 passed (1 ignored live Nostr).
+
 ### Added (post-0.1.0 batch 8)
 - HTTP/3 (QUIC): `Settings.http3` toggle sends `https://` requests over HTTP/3 using quinn +
   h3 (`src/http3.rs`), with custom CA bundle, mTLS client cert/key, `insecure_tls`, timeout and

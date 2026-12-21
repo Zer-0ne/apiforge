@@ -84,6 +84,8 @@ pub struct Tab {
     pub tests: Vec<TestResult>,
     pub logs: Vec<String>,
     pub script_error: Option<String>,
+    /// Latest diff of the response against the saved golden snapshot (if any).
+    pub golden_diff: Option<apiforge::golden::GoldenDiff>,
     pub req_tab: ReqTab,
     pub resp_tab: RespTab,
     pub resp_pretty: bool,
@@ -111,6 +113,7 @@ impl Tab {
             tests: Vec::new(),
             logs: Vec::new(),
             script_error: None,
+            golden_diff: None,
             req_tab: ReqTab::Params,
             resp_tab: RespTab::Body,
             resp_pretty: true,
@@ -356,6 +359,18 @@ pub enum Modal {
         show_hidden: bool,
         error: Option<String>,
     },
+    GoldenDiff {
+        title: String,
+        text: String,
+        matched: bool,
+    },
+    Vault {
+        passphrase: String,
+        text: String,
+        unlocked: bool,
+        error: Option<String>,
+        message: Option<String>,
+    },
 }
 
 /// Settings field targeted by the built-in PEM file picker.
@@ -443,6 +458,9 @@ pub struct ProxyUi {
     pub capture: proxy::Capture,
     pub selected: Option<u64>,
     pub error: Option<String>,
+    /// Receiver for a background capture replay.
+    pub replay_rx: Option<std::sync::mpsc::Receiver<proxy::ReplayReport>>,
+    pub replay_report: Option<proxy::ReplayReport>,
 }
 
 impl Default for ProxyUi {
@@ -453,6 +471,8 @@ impl Default for ProxyUi {
             capture: proxy::new_capture(),
             selected: None,
             error: None,
+            replay_rx: None,
+            replay_report: None,
         }
     }
 }
@@ -489,6 +509,8 @@ pub struct ApiForge {
     pub active_ws: String,
     pub ws_cfg_path: PathBuf,
     pub grpc_target: String,
+    /// True while the encrypted vault is unlocked for this session.
+    pub vault_unlocked: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -522,6 +544,7 @@ impl ApiForge {
             active_ws: String::new(),
             ws_cfg_path: PathBuf::new(),
             grpc_target: "http://localhost:50051".into(),
+            vault_unlocked: false,
         };
         crate::ws_workspaces::init(&mut app);
         app.sync_monitors();
@@ -761,6 +784,7 @@ impl ApiForge {
                 self.tabs[idx].response_error = None;
                 self.tabs[idx].resp_view = Some(view);
                 self.tabs[idx].resp_pretty = true;
+                self.refresh_golden_diff(idx);
                 self.store.push_history(HistoryItem {
                     id: new_id("hist"),
                     at: now_millis(),
@@ -778,6 +802,7 @@ impl ApiForge {
                 }
                 self.tabs[idx].response = None;
                 self.tabs[idx].resp_view = None;
+                self.tabs[idx].golden_diff = None;
                 self.tabs[idx].response_error = Some(e.clone());
                 self.store.push_history(HistoryItem {
                     id: new_id("hist"),
@@ -1528,6 +1553,12 @@ impl eframe::App for ApiForge {
                         if outcome.save_example {
                             self.save_example(idx);
                         }
+                        if outcome.save_golden {
+                            self.save_golden(idx);
+                        }
+                        if outcome.diff_golden {
+                            self.diff_golden(idx);
+                        }
                         if outcome.open_code {
                             self.open_code_modal(idx);
                         }
@@ -1695,6 +1726,27 @@ impl ApiForge {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ghost_button(ui, "Settings", true).clicked() {
                     self.modal = Some(Modal::Settings);
+                }
+                if ghost_button(ui, "Vault", true)
+                    .on_hover_text(format!(
+                        "Encrypted local secret vault{} — reference secrets as {{{{vault:NAME}}}}",
+                        if self.vault_unlocked { " (unlocked)" } else { "" }
+                    ))
+                    .clicked()
+                {
+                    let unlocked = self.vault_unlocked;
+                    let text = if unlocked {
+                        apiforge::vault::entries_to_text(&self.store.vault)
+                    } else {
+                        String::new()
+                    };
+                    self.modal = Some(Modal::Vault {
+                        passphrase: String::new(),
+                        text,
+                        unlocked,
+                        error: None,
+                        message: None,
+                    });
                 }
                 if ghost_button(ui, "Proxy", true)
                     .on_hover_text("Local recording HTTP proxy interceptor")
@@ -2116,6 +2168,97 @@ impl ApiForge {
             ),
             ToastKind::Ok,
         );
+    }
+
+    /// Golden snapshot key: saved request id, or `tab:<id>` for unsaved tabs.
+    fn golden_key_for_tab(tab: &Tab) -> String {
+        match &tab.linked {
+            Some((_, req_id)) => req_id.clone(),
+            None => format!("tab:{}", tab.id),
+        }
+    }
+
+    /// Recompute the golden diff for a tab against the stored snapshot.
+    fn refresh_golden_diff(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get(idx) else {
+            return;
+        };
+        let key = Self::golden_key_for_tab(tab);
+        let Some(golden) = self.store.goldens.get(&key).cloned() else {
+            self.tabs[idx].golden_diff = None;
+            return;
+        };
+        let diff = tab
+            .response
+            .as_ref()
+            .map(|resp| apiforge::golden::compare(&golden, resp.status, &resp.body_text()));
+        self.tabs[idx].golden_diff = diff;
+    }
+
+    fn save_golden(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get(idx) else {
+            return;
+        };
+        let Some(resp) = tab.response.as_ref() else {
+            return;
+        };
+        if resp.body_file.is_some() {
+            self.toast(
+                "Golden: response was streamed to disk — full body is required",
+                ToastKind::Err,
+            );
+            return;
+        }
+        let key = Self::golden_key_for_tab(tab);
+        let body = resp.body_text();
+        let status = resp.status;
+        let bytes = body.len();
+        let snap = apiforge::golden::snapshot(
+            status,
+            &body,
+            resp.content_type.as_deref(),
+            now_millis() as u64,
+        );
+        self.store.goldens.insert(key, snap);
+        self.touch();
+        self.refresh_golden_diff(idx);
+        self.toast(
+            format!("Golden saved: HTTP {status}, {bytes} bytes"),
+            ToastKind::Ok,
+        );
+    }
+
+    fn diff_golden(&mut self, idx: usize) {
+        let Some(tab) = self.tabs.get(idx) else {
+            return;
+        };
+        let key = Self::golden_key_for_tab(tab);
+        let Some(golden) = self.store.goldens.get(&key).cloned() else {
+            self.toast(
+                "No golden saved for this request yet — click Save golden first",
+                ToastKind::Err,
+            );
+            return;
+        };
+        let Some(resp) = tab.response.as_ref() else {
+            self.toast("Send the request first", ToastKind::Warn);
+            return;
+        };
+        let body = if let Some(file) = &resp.body_file {
+            std::fs::read_to_string(file).unwrap_or_else(|_| resp.body_text())
+        } else {
+            resp.body_text()
+        };
+        let title = format!("Golden diff — {}", tab.spec.display_name());
+        let diff = apiforge::golden::compare(&golden, resp.status, &body);
+        let text = diff.to_text();
+        let matched = diff.is_match();
+        self.tabs[idx].golden_diff = Some(diff);
+        self.modal = Some(Modal::GoldenDiff {
+            title,
+            text,
+            matched,
+        });
     }
 
     fn open_code_modal(&mut self, idx: usize) {

@@ -68,6 +68,12 @@ fn app_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    // Headless CLI mode (`apiforge run …`, `--help`, `--version`, `collections`).
+    // With no arguments the desktop GUI starts as usual.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = apiforge::cli::maybe_run(&args) {
+        std::process::exit(code);
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ApiForge")

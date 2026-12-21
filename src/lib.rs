@@ -1,8 +1,10 @@
 //! ApiForge — a native API client (Postman alternative) written in Rust.
 
 pub mod auth;
+pub mod cli;
 pub mod codegen;
 pub mod files;
+pub mod golden;
 pub mod gqlws;
 pub mod graphql;
 pub mod grpc;
@@ -21,3 +23,4 @@ pub mod scripts;
 pub mod soap;
 pub mod socketio;
 pub mod sse;
+pub mod vault;

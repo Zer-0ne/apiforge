@@ -93,8 +93,13 @@ pub struct WorkspaceBundle {
 /// Build the portable workspace bundle: pretty JSON + a base64 share link
 /// (`apiforge://share/workspace/<base64(compact json)>`).
 pub fn build_bundle_json(name: &str, store: &Store) -> Result<(String, String), String> {
-    let store_val = serde_json::to_value(store)
+    let mut store_val = serde_json::to_value(store)
         .map_err(|e| format!("Could not serialise the workspace: {e}"))?;
+    // Secrets unlocked from the vault are never serialised with the store, and
+    // any literal copies typed elsewhere are replaced with {{vault:NAME}}.
+    if !store.vault.is_empty() {
+        apiforge::vault::redact_json(&mut store_val, &store.vault);
+    }
     let exported_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -792,6 +797,25 @@ mod bundle_tests {
         assert_eq!(s2.collections.len(), 1);
         // whitespace around input tolerated
         let (_, _) = parse_bundle(&format!("  {link}  ")).unwrap();
+    }
+
+    #[test]
+    fn bundle_redacts_unlocked_vault_secrets() {
+        let mut store = Store::default();
+        store
+            .vault
+            .insert("api_key".into(), "sk_live_very_secret_999".into());
+        store
+            .globals
+            .push(Kv::new("Authorization", "Bearer sk_live_very_secret_999"));
+        let (json, link) = build_bundle_json("Secrets", &store).unwrap();
+        assert!(!json.contains("sk_live_very_secret_999"), "{json}");
+        assert!(json.contains("{{vault:api_key}}"), "{json}");
+        // Link payload is base64 of the same compact JSON — decode and verify.
+        let payload = link.strip_prefix("apiforge://share/workspace/").unwrap();
+        let decoded = String::from_utf8(apiforge::auth::base64_decode(payload).unwrap()).unwrap();
+        assert!(!decoded.contains("sk_live_very_secret_999"), "{decoded}");
+        assert!(decoded.contains("vault:api_key"), "{decoded}");
     }
 
     #[test]

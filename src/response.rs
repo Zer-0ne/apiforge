@@ -163,6 +163,8 @@ fn hex_dump(bytes: &[u8]) -> String {
 #[derive(Default)]
 pub struct ResponseOutcome {
     pub save_example: bool,
+    pub save_golden: bool,
+    pub diff_golden: bool,
     pub open_code: bool,
     pub open_examples: bool,
     pub toast: Option<String>,
@@ -192,6 +194,10 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
                 let short = shorten(ct, 30);
                 chip(ui, &short, INFO).on_hover_text(ct.clone());
             }
+            if let Some(d) = &tab.golden_diff {
+                let color = if d.is_match() { OK } else { ERR };
+                chip(ui, &d.summary(), color).on_hover_text("Diff vs saved golden snapshot");
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if tab.response.is_some() {
@@ -200,6 +206,18 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
                 }
                 if ghost_button(ui, "</> Code", true).clicked() {
                     out.open_code = true;
+                }
+                if ghost_button(ui, "Save golden", true)
+                    .on_hover_text("Save this response as the golden contract snapshot")
+                    .clicked()
+                {
+                    out.save_golden = true;
+                }
+                if ghost_button(ui, "Golden diff", true)
+                    .on_hover_text("Compare with the saved golden snapshot")
+                    .clicked()
+                {
+                    out.diff_golden = true;
                 }
                 if ghost_button(ui, "Save example", true).clicked() {
                     out.save_example = true;

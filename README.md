@@ -36,6 +36,23 @@ API work without Electron, login walls, telemetry or paid tiers.
   `https://` requests over HTTP/3 (quinn + h3) instead of HTTP/1.1 — honours custom CA
   bundle, mTLS client cert/key, `insecure_tls`, timeout and redirect following. QUIC cannot
   use an HTTP proxy and multipart bodies are not supported on this path (use HTTP/1.1).
+- **Golden response diffs (contract snapshots)**: save any response as a golden baseline per
+  request (`Save golden` in the response bar); every later send shows a `GOLDEN MATCH` /
+  `GOLDEN DIFF` chip and `Golden diff` opens a path-level JSON diff (or line diff for text).
+  Stored in `store.json` (`goldens`), updated from the response bar.
+- **Proxy capture → collection + replay**: in the Proxy modal, `Import to collection` turns the
+  captured requests into a saved collection (query params, filtered headers and captured bodies
+  preserved; `CONNECT` tunnels are skipped), and `Replay` re-sends the captured requests in the
+  background with a passed/failed summary.
+- **Encrypted local secret vault**: topbar `Vault` stores secrets in `<data dir>/vault.json`
+  encrypted with a passphrase (PBKDF2-HMAC-SHA256 → ChaCha20 → HMAC-SHA256, encrypt-then-MAC).
+  Unlocked values are referenced as `{{vault:NAME}}` and live only in memory — never written to
+  `store.json`, history, saved examples, workspace bundles or exports (bundle export redacts
+  literal occurrences to `{{vault:NAME}}`). CLI/CI unlocks via `APIFORGE_VAULT_PASSPHRASE`.
+- **Headless CLI runner**: `apiforge run <collection>[, …] [--env NAME] [--iterations N]
+  [--data FILE] [--delay-ms N] [--report json|csv|none] [--output PATH] [--no-fail] [--verbose]`,
+  plus `apiforge collections` and `--version`/`--help`. Exit codes: 0 ok, 1 failure (error,
+  failing test or HTTP ≥ 400), 2 usage/config. No args = desktop GUI.
 - **Local proxy interceptor** (topbar `Proxy`): starts a recording HTTP forward proxy on
   `127.0.0.1:<port>` (default 8888) — point `Settings → Proxy URL` at it. Plain `http://`
   requests are forwarded and captured (method/status/URL/duration/size/headers + response
@@ -159,6 +176,12 @@ Measured on the dev machine (Linux, i7-13700HX), release build — see
 - NTLM needs the server to keep the connection alive (HTTP NTLM is connection-oriented).
 - Cross-platform QA on macOS/Windows; performance benchmarks vs the Postman desktop GUI are not
   yet published (only a Newman CLI collection-runner comparison is in `docs/BENCHMARKS.md`).
+- Golden diffs compare status + body (headers are not diffed), and goldens require the full body
+  in memory (streamed-to-disk responses are skipped with a clear toast).
+- Vault: passphrase is not stored, so it must be entered once per session (or provided via
+  `APIFORGE_VAULT_PASSPHRASE` for CLI runs); no OS keychain/hardware-key integration yet.
+  Vault redaction covers workspace bundles and store serialisation, not arbitrary text copied
+  out of a response body.
 
 ## Development
 ```bash
@@ -166,6 +189,8 @@ cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 cargo test --test nostr_live -- --ignored --nocapture   # live public-relay publish/fetch
+./target/release/apiforge run "My Collection" --report json   # headless CLI runner
+./target/release/apiforge --help                       # CLI help
 scripts/gui-smoke.sh target/release/apiforge             # headless GUI smoke (Xvfb window + liveness)
 scripts/measure-desktop.sh target/release/apiforge       # startup-to-window + idle RSS
 ```
@@ -182,7 +207,7 @@ The harness uses a temporary profile and a loopback server. Screenshots, OCR out
 `report.txt` go to `~/.hermes/cache/qa-artifacts/` by default. The manual **GUI QA** workflow
 in GitHub Actions uploads the same evidence, including on assertion failures.
 
-Layout: `src/*.rs` — `http`, `http3`, `auth`, `files`, `scripts`, `pipeline`, `runner`, `mock`, `codegen`,
+Layout: `src/*.rs` — `http`, `http3`, `auth`, `files`, `golden`, `vault`, `cli`, `scripts`, `pipeline`, `runner`, `mock`, `codegen`,
 `import_export`, `grpc`, `graphql`, `gqlws`, `soap`, `sse`, `mqtt`, `socketio`, `ws_workspaces`,
 `nostr`, UI in `app`, `modals`, `request`, `response`, `sidebar`, `widgets`, `theme`, `jsonfmt`.
 `docs/` holds design notes; `tests/` holds integration tests. Contributions welcome — see

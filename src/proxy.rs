@@ -14,6 +14,8 @@
 //! - Origin-form requests fall back to `Host`; `https://` absolute-form
 //!   requests still need CONNECT.
 
+use crate::http::{self, PreparedBody, PreparedRequest};
+use crate::model::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -53,6 +55,8 @@ pub struct ProxyEntry {
     pub request_headers: Vec<(String, String)>,
     pub response_headers: Vec<(String, String)>,
     pub response_preview: String,
+    /// Captured request body bytes (capped at `MAX_BODY_BYTES`) for replay/import.
+    pub request_body: Vec<u8>,
 }
 
 /// Append an entry to the capture, trimming the oldest entries past the cap.
@@ -345,6 +349,7 @@ fn simple_error(
                 ("Content-Length".into(), body.len().to_string()),
             ],
             response_preview: body,
+            request_body: Vec::new(),
         },
     );
 }
@@ -454,6 +459,188 @@ fn tunnel(client: TcpStream, upstream: TcpStream) -> (u64, u64) {
         sent.load(Ordering::Relaxed),
         received.load(Ordering::Relaxed),
     )
+}
+
+/// Summary of replaying captured requests through `http::send`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReplayReport {
+    pub total: usize,
+    pub passed: usize,
+    pub failed: usize,
+    pub errors: Vec<String>,
+}
+
+/// Convert a captured proxy entry into a replayable prepared request.
+/// CONNECT tunnels (encrypted) cannot be replayed and return `None`.
+pub fn entry_to_request(e: &ProxyEntry) -> Option<PreparedRequest> {
+    if e.method.eq_ignore_ascii_case("CONNECT") {
+        return None;
+    }
+    let headers: Vec<(String, String)> = e
+        .request_headers
+        .iter()
+        .filter(|(k, _)| {
+            !matches!(
+                k.to_ascii_lowercase().as_str(),
+                "host"
+                    | "content-length"
+                    | "accept-encoding"
+                    | "expect"
+                    | "connection"
+                    | "proxy-connection"
+                    | "keep-alive"
+                    | "transfer-encoding"
+                    | "upgrade"
+                    | "te"
+                    | "trailer"
+                    | "proxy-authenticate"
+                    | "proxy-authorization"
+            )
+        })
+        .cloned()
+        .collect();
+    let body = if e.request_body.is_empty() {
+        PreparedBody::None
+    } else {
+        PreparedBody::Bytes(e.request_body.clone())
+    };
+    Some(PreparedRequest {
+        method: e.method.clone(),
+        url: e.url.clone(),
+        headers,
+        body,
+        digest: None,
+        ntlm: None,
+        body_preview: String::new(),
+    })
+}
+
+fn raw_lang_for_content_type(ct: &str) -> RawLang {
+    let c = ct.to_ascii_lowercase();
+    if c.contains("json") {
+        RawLang::Json
+    } else if c.contains("xml") {
+        RawLang::Xml
+    } else if c.contains("html") {
+        RawLang::Html
+    } else if c.contains("javascript") {
+        RawLang::JavaScript
+    } else {
+        RawLang::Text
+    }
+}
+
+/// Build a saved collection from captured proxy entries (CONNECT tunnels are
+/// skipped). Query strings become enabled params, hop-by-hop headers are dropped,
+/// and captured bodies are stored as raw bodies.
+pub fn capture_to_collection(entries: &[ProxyEntry], name: &str) -> Collection {
+    let mut col = Collection::new(name);
+    let mut used_names: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut captured = 0usize;
+    for e in entries {
+        if e.method.eq_ignore_ascii_case("CONNECT") {
+            continue;
+        }
+        let Some(method) = Method::parse(&e.method) else {
+            continue;
+        };
+        let (base_url, params, path_label) = match reqwest::Url::parse(&e.url) {
+            Ok(u) => {
+                let host = u.host_str().unwrap_or("");
+                let mut base = format!("{}://{}", u.scheme(), host);
+                if let Some(port) = u.port() {
+                    let default = matches!((u.scheme(), port), ("http", 80) | ("https", 443));
+                    if !default {
+                        base.push_str(&format!(":{port}"));
+                    }
+                }
+                let path = if u.path().is_empty() { "/" } else { u.path() };
+                base.push_str(path);
+                let params: Vec<Kv> = u.query_pairs().map(|(k, v)| Kv::new(&k, &v)).collect();
+                (base, params, path.to_string())
+            }
+            Err(_) => (e.url.clone(), Vec::new(), e.url.clone()),
+        };
+        let mut spec = RequestSpec::default();
+        let base_name = format!("{} {}", method.as_str(), path_label);
+        let mut uniq = base_name.clone();
+        let mut n = 2usize;
+        while used_names.contains(&uniq) {
+            uniq = format!("{base_name} ({n})");
+            n += 1;
+        }
+        used_names.insert(uniq.clone());
+        spec.name = uniq;
+        spec.method = method;
+        spec.url = base_url;
+        spec.params = if params.is_empty() {
+            vec![Kv::blank()]
+        } else {
+            params
+        };
+        let headers: Vec<Kv> = e
+            .request_headers
+            .iter()
+            .filter(|(k, _)| !is_hop_by_hop(k))
+            .filter(|(k, _)| {
+                !matches!(
+                    k.to_ascii_lowercase().as_str(),
+                    "host" | "content-length" | "accept-encoding" | "expect"
+                )
+            })
+            .map(|(k, v)| Kv::new(k, v))
+            .collect();
+        spec.headers = if headers.is_empty() {
+            vec![Kv::blank()]
+        } else {
+            headers
+        };
+        if !e.request_body.is_empty() {
+            let ct = e
+                .request_headers
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("");
+            spec.body = Body::Raw {
+                lang: raw_lang_for_content_type(ct),
+                text: String::from_utf8_lossy(&e.request_body).into_owned(),
+            };
+        }
+        spec.description = format!("Captured via ApiForge proxy at {} ms", e.timestamp_ms);
+        col.items.push(Node::Request(SavedRequest::new(spec)));
+        captured += 1;
+    }
+    col.description = format!("Imported from proxy capture ({captured} request(s))");
+    col
+}
+
+/// Replay captured entries sequentially with the given settings.
+pub fn replay_entries(entries: &[ProxyEntry], settings: &Settings) -> ReplayReport {
+    let mut report = ReplayReport::default();
+    for e in entries {
+        let Some(prep) = entry_to_request(e) else {
+            continue;
+        };
+        report.total += 1;
+        match http::send(&prep, settings) {
+            Ok(resp) if resp.status < 400 => report.passed += 1,
+            Ok(resp) => {
+                report.failed += 1;
+                report.errors.push(format!(
+                    "{} {} -> HTTP {}",
+                    prep.method, prep.url, resp.status
+                ));
+            }
+            Err(err) => {
+                report.failed += 1;
+                report
+                    .errors
+                    .push(format!("{} {} -> {err}", prep.method, prep.url));
+            }
+        }
+    }
+    report
 }
 
 fn handle_connection(
@@ -569,6 +756,7 @@ fn handle_connection(
                 response_preview: format!(
                     "Encrypted tunnel to {host}:{port} — client→origin {sent} bytes, origin→client {received} bytes"
                 ),
+                request_body: Vec::new(),
             },
         );
         return Ok(());
@@ -722,6 +910,7 @@ fn handle_connection(
     for (k, v) in &forwarded {
         builder = builder.header(k.as_str(), v.as_str());
     }
+    let captured_body = body.clone();
     if !body.is_empty() {
         builder = builder.body(body);
     }
@@ -794,6 +983,7 @@ fn handle_connection(
                 request_headers: head.headers,
                 response_headers: send_headers,
                 response_preview: truncate_preview(&resp_body),
+                request_body: captured_body,
             };
             push_entry(capture, entry);
         }
@@ -1011,6 +1201,157 @@ mod tests {
     }
 
     #[test]
+    fn capture_imports_into_collection_and_replays() {
+        let entries = vec![
+            ProxyEntry {
+                id: 1,
+                timestamp_ms: 1000,
+                method: "GET".into(),
+                url: "http://api.test/v1/items?page=2&q=a b".into(),
+                status: 200,
+                content_type: "application/json".into(),
+                duration_ms: 12,
+                size_bytes: 10,
+                request_headers: vec![
+                    ("Host".into(), "api.test".into()),
+                    ("Connection".into(), "keep-alive".into()),
+                    ("X-Custom".into(), "yes".into()),
+                    ("Accept-Encoding".into(), "gzip".into()),
+                ],
+                response_headers: Vec::new(),
+                response_preview: "{}".into(),
+                request_body: Vec::new(),
+            },
+            ProxyEntry {
+                id: 2,
+                timestamp_ms: 2000,
+                method: "POST".into(),
+                url: "http://api.test/v1/items".into(),
+                status: 201,
+                content_type: "application/json".into(),
+                duration_ms: 20,
+                size_bytes: 20,
+                request_headers: vec![
+                    ("Content-Type".into(), "application/json".into()),
+                    ("X-Custom".into(), "yes".into()),
+                ],
+                response_headers: Vec::new(),
+                response_preview: "{}".into(),
+                request_body: br#"{"name":"widget"}"#.to_vec(),
+            },
+            ProxyEntry {
+                id: 3,
+                timestamp_ms: 3000,
+                method: "CONNECT".into(),
+                url: "https://secure.test:443".into(),
+                status: 200,
+                content_type: "application/octet-stream".into(),
+                duration_ms: 5,
+                size_bytes: 0,
+                request_headers: Vec::new(),
+                response_headers: Vec::new(),
+                response_preview: String::new(),
+                request_body: Vec::new(),
+            },
+            ProxyEntry {
+                id: 4,
+                timestamp_ms: 4000,
+                method: "GET".into(),
+                url: "http://api.test/v1/items?page=2&q=a%20b".into(),
+                status: 200,
+                content_type: "application/json".into(),
+                duration_ms: 9,
+                size_bytes: 1,
+                request_headers: Vec::new(),
+                response_headers: Vec::new(),
+                response_preview: "{}".into(),
+                request_body: Vec::new(),
+            },
+        ];
+        let col = capture_to_collection(&entries, "Captured test");
+        assert_eq!(col.name, "Captured test");
+        assert!(
+            col.description.contains("3 request(s)"),
+            "{}",
+            col.description
+        );
+        let reqs = col.all_requests();
+        assert_eq!(reqs.len(), 3, "CONNECT skipped");
+        let get = &reqs[0].spec;
+        assert_eq!(get.name, "GET /v1/items");
+        assert_eq!(get.method.as_str(), "GET");
+        assert_eq!(get.url, "http://api.test/v1/items");
+        let params: Vec<(&str, &str)> = get
+            .params
+            .iter()
+            .map(|p| (p.key.as_str(), p.value.as_str()))
+            .collect();
+        assert_eq!(params, vec![("page", "2"), ("q", "a b")]);
+        let hdr_names: Vec<String> = get
+            .headers
+            .iter()
+            .filter(|h| !h.key.is_empty())
+            .map(|h| h.key.to_ascii_lowercase())
+            .collect();
+        assert!(hdr_names.contains(&"x-custom".to_string()));
+        assert!(!hdr_names.contains(&"host".to_string()));
+        assert!(!hdr_names.contains(&"connection".to_string()));
+        assert!(!hdr_names.contains(&"accept-encoding".to_string()));
+        let post = &reqs[1].spec;
+        assert_eq!(post.method.as_str(), "POST");
+        match &post.body {
+            Body::Raw { lang, text } => {
+                assert_eq!(*lang, RawLang::Json);
+                assert_eq!(text, r#"{"name":"widget"}"#);
+            }
+            other => panic!("expected raw body, got {other:?}"),
+        }
+        // Duplicate GET gets a unique name.
+        assert_eq!(reqs[2].spec.name, "GET /v1/items (2)");
+
+        // entry_to_request rejects CONNECT and keeps body/headers.
+        assert!(entry_to_request(&entries[2]).is_none());
+        let prep = entry_to_request(&entries[1]).unwrap();
+        assert_eq!(prep.method, "POST");
+        assert!(matches!(prep.body, PreparedBody::Bytes(b) if b == br#"{"name":"widget"}"#));
+        assert!(prep
+            .headers
+            .iter()
+            .all(|(k, _)| !k.eq_ignore_ascii_case("host")));
+
+        // Replay against a local origin: GET + POST succeed, CONNECT skipped.
+        let origin = Origin::start();
+        let mut replay_entries_in = entries.clone();
+        for e in replay_entries_in.iter_mut() {
+            if !e.method.eq_ignore_ascii_case("CONNECT") {
+                e.url = format!("{}/v1/items?page=2", origin.base());
+            }
+        }
+        let settings = Settings {
+            timeout_secs: 5,
+            ..Settings::default()
+        };
+        let report = replay_entries(&replay_entries_in, &settings);
+        assert_eq!(report.total, 3);
+        assert_eq!(report.passed, 3, "{report:?}");
+        assert_eq!(report.failed, 0);
+
+        // Unreachable origin counts as failure with an error message.
+        let dead = {
+            let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let p = l.local_addr().unwrap().port();
+            drop(l);
+            p
+        };
+        let mut dead_entry = entries[0].clone();
+        dead_entry.url = format!("http://127.0.0.1:{dead}/nope");
+        let report2 = replay_entries(&[dead_entry], &settings);
+        assert_eq!(report2.total, 1);
+        assert_eq!(report2.failed, 1);
+        assert_eq!(report2.errors.len(), 1);
+    }
+
+    #[test]
     fn capture_starts_empty_and_is_capped() {
         // "none": fresh capture has no entries.
         let capture = new_capture();
@@ -1032,6 +1373,7 @@ mod tests {
                     request_headers: Vec::new(),
                     response_headers: Vec::new(),
                     response_preview: String::new(),
+                    request_body: Vec::new(),
                 },
             );
         }

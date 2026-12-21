@@ -10,7 +10,7 @@ use apiforge::graphql;
 use apiforge::import_export;
 use apiforge::mock::MockServer;
 use apiforge::model::*;
-use apiforge::proxy::ProxyEntry;
+use apiforge::proxy::{self, ProxyEntry};
 use apiforge::runner::{self, RunnerConfig};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Layout, Margin, RichText,
@@ -862,6 +862,216 @@ impl ApiForge {
                     });
                 }
             }
+            Modal::GoldenDiff {
+                title,
+                text,
+                matched,
+            } => {
+                let (_, closed) = modal_window(ctx, &title, 760.0, |ui| {
+                    ui.horizontal(|ui| {
+                        chip(
+                            ui,
+                            if matched { "GOLDEN MATCH" } else { "GOLDEN DIFF" },
+                            if matched { OK } else { ERR },
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Baseline saved with Save golden — diffs are computed on each send.",
+                            )
+                            .size(11.0)
+                            .color(TEXT_FAINT),
+                        );
+                    });
+                    ui.add_space(6.0);
+                    ScrollArea::both()
+                        .id_salt("golden-diff-view")
+                        .max_height(420.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.label(
+                                RichText::new(&text)
+                                    .font(FontId::new(12.5, FontFamily::Monospace))
+                                    .color(TEXT_DIM),
+                            );
+                        });
+                });
+                let _ = closed;
+            }
+            Modal::Vault {
+                mut passphrase,
+                mut text,
+                mut unlocked,
+                mut error,
+                mut message,
+            } => {
+                let vault_exists = apiforge::vault::exists(&apiforge::vault::vault_path());
+                let mut do_unlock = false;
+                let mut do_create = false;
+                let mut do_save = false;
+                let mut do_lock = false;
+                let mut close = false;
+                let (_, closed) = modal_window(ctx, "Secret vault", 620.0, |ui| {
+                    ui.label(
+                        RichText::new(
+                            "Encrypted locally at <data dir>/vault.json (PBKDF2-HMAC-SHA256 → ChaCha20 → HMAC-SHA256). Reference secrets as {{vault:NAME}} in URLs, headers or bodies. Unlocked values live only in memory — they are never written to store.json, history, exports or workspace bundles.",
+                        )
+                        .size(11.0)
+                        .color(TEXT_FAINT),
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        row_label(ui, "PASSPHRASE");
+                        let w = (ui.available_width() - 8.0).max(180.0);
+                        text_input_password(ui, &mut passphrase, "vault passphrase", true, Some(w));
+                    });
+                    ui.add_space(6.0);
+                    if !unlocked {
+                        ui.label(
+                            RichText::new(if vault_exists {
+                                "Vault is locked — enter the passphrase and Unlock."
+                            } else {
+                                "No vault yet — enter a passphrase and NAME=VALUE lines, then Create vault."
+                            })
+                            .size(11.5)
+                            .color(TEXT_DIM),
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(
+                                "Vault unlocked — edit NAME=VALUE lines and Save vault (re-encrypts with the passphrase above).",
+                            )
+                            .size(11.5)
+                            .color(OK),
+                        );
+                    }
+                    ui.add_space(4.0);
+                    row_label(ui, "SECRETS (NAME=VALUE per line)");
+                    code_editor(
+                        ui,
+                        &mut text,
+                        "stripe_key=sk_live_…\nbase_url=https://api.example.com",
+                        if unlocked { 10 } else { 7 },
+                    );
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if !unlocked {
+                            if vault_exists {
+                                if brand_button(ui, "Unlock", !passphrase.is_empty()).clicked() {
+                                    do_unlock = true;
+                                }
+                            } else if brand_button(
+                                ui,
+                                "Create vault",
+                                !passphrase.is_empty() && !text.trim().is_empty(),
+                            )
+                            .clicked()
+                            {
+                                do_create = true;
+                            }
+                        } else {
+                            if brand_button(ui, "Save vault", !passphrase.is_empty()).clicked() {
+                                do_save = true;
+                            }
+                            if secondary_button(ui, "Lock", true).clicked() {
+                                do_lock = true;
+                            }
+                        }
+                        if secondary_button(ui, "Close", true).clicked() {
+                            close = true;
+                        }
+                    });
+                    if let Some(msg) = &message {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(msg).size(11.5).color(OK));
+                    }
+                    if let Some(err) = &error {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(err).size(11.5).color(ERR));
+                    }
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "CLI/CI: set APIFORGE_VAULT_PASSPHRASE to unlock automatically for `apiforge run`.",
+                        )
+                        .size(10.5)
+                        .color(TEXT_FAINT),
+                    );
+                });
+                if do_unlock {
+                    match apiforge::vault::unlock(&apiforge::vault::vault_path(), &passphrase) {
+                        Ok(entries) => {
+                            self.store.vault = entries;
+                            self.vault_unlocked = true;
+                            unlocked = true;
+                            text = apiforge::vault::entries_to_text(&self.store.vault);
+                            error = None;
+                            message = Some(format!(
+                                "Unlocked {} secret(s) — close this window and use {{{{vault:NAME}}}}",
+                                self.store.vault.len()
+                            ));
+                            self.touch();
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                            message = None;
+                        }
+                    }
+                } else if do_create || do_save {
+                    match apiforge::vault::parse_entries_text(&text) {
+                        Ok(entries) => {
+                            match apiforge::vault::save_vault(
+                                &apiforge::vault::vault_path(),
+                                &passphrase,
+                                &entries,
+                            ) {
+                                Ok(_) => {
+                                    self.store.vault = entries;
+                                    self.vault_unlocked = true;
+                                    unlocked = true;
+                                    error = None;
+                                    message = Some(if do_create {
+                                        format!(
+                                            "Vault created with {} secret(s) and unlocked",
+                                            self.store.vault.len()
+                                        )
+                                    } else {
+                                        format!(
+                                            "Vault saved ({} secret(s))",
+                                            self.store.vault.len()
+                                        )
+                                    });
+                                    self.touch();
+                                }
+                                Err(e) => {
+                                    error = Some(e);
+                                    message = None;
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            error = Some(e);
+                            message = None;
+                        }
+                    }
+                } else if do_lock {
+                    self.store.vault.clear();
+                    self.vault_unlocked = false;
+                    unlocked = false;
+                    passphrase.clear();
+                    text.clear();
+                    error = None;
+                    message = Some("Vault locked — secrets cleared from memory".into());
+                }
+                if !closed && !close {
+                    self.modal = Some(Modal::Vault {
+                        passphrase,
+                        text,
+                        unlocked,
+                        error,
+                        message,
+                    });
+                }
+            }
             Modal::Runner => {
                 let cols: Vec<(String, String)> = self
                     .store
@@ -1008,9 +1218,23 @@ impl ApiForge {
                 }
             }
             Modal::Proxy => {
-                if self.proxy.handle.is_some() {
+                if self.proxy.handle.is_some() || self.proxy.replay_rx.is_some() {
                     ctx.request_repaint_after(Duration::from_millis(250));
                 }
+                if let Some(rx) = &self.proxy.replay_rx {
+                    match rx.try_recv() {
+                        Ok(rep) => {
+                            self.proxy.replay_report = Some(rep);
+                            self.proxy.replay_rx = None;
+                        }
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            self.proxy.replay_rx = None;
+                        }
+                        Err(mpsc::TryRecvError::Empty) => {}
+                    }
+                }
+                let replaying = self.proxy.replay_rx.is_some();
+                let last_replay = self.proxy.replay_report.clone();
                 let running_url = self.proxy.handle.as_ref().map(|h| h.url());
                 let entries: Vec<ProxyEntry> = self
                     .proxy
@@ -1022,6 +1246,8 @@ impl ApiForge {
                 let mut stop = false;
                 let mut clear = false;
                 let mut cancel = false;
+                let mut import_capture = false;
+                let mut replay_now = false;
                 let (res, closed) = modal_window(ctx, "Proxy interceptor", 760.0, |ui| {
                     row_label(ui, "PORT (127.0.0.1 only · 0 picks a free port)");
                     ui.add_space(3.0);
@@ -1085,8 +1311,50 @@ impl ApiForge {
                             if ghost_button(ui, "Clear", !entries.is_empty()).clicked() {
                                 clear = true;
                             }
+                            if secondary_button(ui, "Replay", !entries.is_empty() && !replaying)
+                                .on_hover_text(
+                                    "Re-send the captured requests (CONNECT tunnels are skipped)",
+                                )
+                                .clicked()
+                            {
+                                replay_now = true;
+                            }
+                            if secondary_button(ui, "Import to collection", !entries.is_empty())
+                                .on_hover_text(
+                                    "Create a saved collection from the captured requests",
+                                )
+                                .clicked()
+                            {
+                                import_capture = true;
+                            }
                         });
                     });
+                    if replaying {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::Spinner::new().size(13.0).color(ACCENT));
+                            ui.label(
+                                RichText::new("Replaying captured requests…")
+                                    .size(11.0)
+                                    .color(TEXT_DIM),
+                            );
+                        });
+                    } else if let Some(rep) = &last_replay {
+                        let color = if rep.failed == 0 { OK } else { ERR };
+                        ui.label(
+                            RichText::new(format!(
+                                "Last replay: {}/{} passed{}",
+                                rep.passed,
+                                rep.total,
+                                if rep.failed > 0 {
+                                    format!(" ({} failed)", rep.failed)
+                                } else {
+                                    String::new()
+                                }
+                            ))
+                            .size(11.0)
+                            .color(color),
+                        );
+                    }
                     ui.add_space(4.0);
 
                     // Column headers
@@ -1283,7 +1551,7 @@ impl ApiForge {
                                     });
                             });
                     }
-                    (start, stop, clear, cancel)
+                    (start, stop, clear, cancel, import_capture, replay_now)
                 });
                 if res.0 {
                     self.start_proxy();
@@ -1296,6 +1564,48 @@ impl ApiForge {
                         g.clear();
                     }
                     self.proxy.selected = None;
+                }
+                if res.4 {
+                    if entries.is_empty() {
+                        self.toast("No captured requests to import", ToastKind::Warn);
+                    } else {
+                        let mut name = format!("Captured requests ({})", entries.len());
+                        let mut n = 2usize;
+                        while self.store.collections.iter().any(|c| c.name == name) {
+                            name = format!("Captured requests ({}) #{n}", entries.len());
+                            n += 1;
+                        }
+                        let col = proxy::capture_to_collection(&entries, &name);
+                        let count = col.all_requests().len();
+                        self.store.collections.push(col);
+                        self.touch();
+                        self.toast(
+                            format!(
+                                "Imported {count} request(s) into collection \"{name}\"{}",
+                                if count == 0 {
+                                    " (CONNECT tunnels are not importable)"
+                                } else {
+                                    ""
+                                }
+                            ),
+                            if count > 0 {
+                                ToastKind::Ok
+                            } else {
+                                ToastKind::Warn
+                            },
+                        );
+                    }
+                }
+                if res.5 {
+                    let entries_c = entries.clone();
+                    let settings = self.store.settings.clone();
+                    let (tx, rx) = mpsc::channel();
+                    std::thread::spawn(move || {
+                        let rep = proxy::replay_entries(&entries_c, &settings);
+                        let _ = tx.send(rep);
+                    });
+                    self.proxy.replay_rx = Some(rx);
+                    self.proxy.replay_report = None;
                 }
                 if !closed && !res.3 {
                     self.modal = Some(Modal::Proxy);
