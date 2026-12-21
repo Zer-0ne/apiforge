@@ -22,8 +22,9 @@ All notable changes to ApiForge are documented here. Format loosely follows
 - Benchmark: ApiForge's collection runner vs Newman 6.2.3 (Postman's official CLI collection
   runner) on 300 sequential localhost GETs — median ~728 req/s vs ~97 req/s; full methodology and
   caveats in `docs/BENCHMARKS.md` (`examples/runner_bench.rs`).
-- QA: `scripts/gui-clickthrough.py` experimental Xvfb + XTest + tesseract click-through harness
-  for topbar/modals/auth dropdowns (currently 10 PASS / 6 FAIL due to OCR/timing flakiness).
+- QA: the Xvfb click-through harness waits for stable frames, retries OCR on difficult text,
+  and uses a local HTTP fixture for the runner and SOAP checks. The manual GUI QA workflow
+  uploads screenshots and reports.
 
 ### Added (post-0.1.0 batch 6)
 - Akamai EdgeGrid auth (`EG1-HMAC-SHA256`): client token/secret, access token, UTC timestamp,

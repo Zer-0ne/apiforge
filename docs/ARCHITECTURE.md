@@ -111,7 +111,10 @@ selector, and add a fixture roundtrip test.
   `-- --ignored`).
 - `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all -- --check` must be clean.
 - Headless UI: `scripts/gui-smoke.sh target/release/apiforge` (Xvfb window mapping + liveness) and
-  the experimental `scripts/gui-clickthrough.py` (X11 clicks + tesseract OCR assertions).
+  `python3 scripts/gui-clickthrough.py --skip-build --bin target/release/apiforge` for X11 clicks
+  and Tesseract OCR assertions with a fresh profile and local HTTP fixtures. See the README for
+  dependencies. Pass `--artifacts-dir DIR` to choose where screenshots, OCR, and the report go.
+  GitHub Actions runs this under the manual **GUI QA** workflow.
 - Performance: `examples/bench.rs` (micro/throughput), `examples/runner_bench.rs` (collection
   runner vs Newman), `scripts/measure-desktop.sh`, results in `docs/BENCHMARKS.md`.
 

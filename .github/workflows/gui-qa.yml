@@ -1,0 +1,28 @@
+name: GUI QA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  clickthrough:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux desktop and OCR dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev libgl1-mesa-dev libgl1-mesa-dri libxtst6 xvfb x11-utils tesseract-ocr tesseract-ocr-eng python3-pil
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Run GUI click-through
+        run: /usr/bin/python3 scripts/gui-clickthrough.py --skip-build --bin target/release/apiforge --artifacts-dir gui-qa-artifacts
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: gui-qa-artifacts
+          path: gui-qa-artifacts/

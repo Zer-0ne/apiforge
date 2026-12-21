@@ -143,8 +143,6 @@ Measured on the dev machine (Linux, i7-13700HX), release build — see
 - Nostr: no NIP-40 expiration tags yet (NIP-19 `nevent`/`naddr`/`npub`/`nsec`, NIP-09 deletion requests and NIP-44 encryption are supported).
 - Cross-platform QA on macOS/Windows; performance benchmarks vs the Postman desktop GUI are not
   yet published (only a Newman CLI collection-runner comparison is in `docs/BENCHMARKS.md`).
-- `scripts/gui-clickthrough.py` (Xvfb + XTest + tesseract OCR click-through harness) is
-  experimental: several OCR checks are flaky (manual screenshot inspection confirms rendering).
 
 ## Development
 ```bash
@@ -155,6 +153,19 @@ cargo test --test nostr_live -- --ignored --nocapture   # live public-relay publ
 scripts/gui-smoke.sh target/release/apiforge             # headless GUI smoke (Xvfb window + liveness)
 scripts/measure-desktop.sh target/release/apiforge       # startup-to-window + idle RSS
 ```
+
+On Linux with Xvfb, XTest (`libXtst`), `xwininfo`, Tesseract with English language data, and
+Pillow installed, run the GUI click-through against a release build:
+
+```bash
+cargo build --release --locked
+python3 scripts/gui-clickthrough.py --skip-build --bin target/release/apiforge
+```
+
+The harness uses a temporary profile and a loopback server. Screenshots, OCR output, and
+`report.txt` go to `~/.hermes/cache/qa-artifacts/` by default. The manual **GUI QA** workflow
+in GitHub Actions uploads the same evidence, including on assertion failures.
+
 Layout: `src/*.rs` — `http`, `auth`, `scripts`, `pipeline`, `runner`, `mock`, `codegen`,
 `import_export`, `grpc`, `graphql`, `gqlws`, `soap`, `sse`, `mqtt`, `socketio`, `ws_workspaces`,
 `nostr`, UI in `app`, `modals`, `request`, `response`, `sidebar`, `widgets`, `theme`, `jsonfmt`.
