@@ -1,0 +1,44 @@
+[package]
+name = "apiforge"
+version = "0.1.0"
+edition = "2021"
+description = "ApiForge — a fast, native API client (Postman alternative) written in Rust"
+license = "MIT"
+readme = "README.md"
+keywords = ["api-client", "http", "grpc", "graphql", "websocket"]
+categories = ["command-line-utilities", "network-programming", "gui"]
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard"] }
+egui = "0.38"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate", "multipart"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+boa_engine = "0.22"
+sha2 = "0.11"
+hmac = "0.13"
+md-5 = "0.11"
+serde_yaml = "0.9"
+tonic = { version = "0.14", features = ["transport", "tls-ring", "tls-native-roots"] }
+prost-reflect = { version = "0.16", features = ["serde"] }
+prost = "0.14"
+k256 = { version = "0.13", features = ["ecdh"] }
+chacha20 = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+protox = "0.10"
+tokio = { version = "1", features = ["rt", "net", "time"] }
+tokio-stream = "0.1"
+bytes = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"
+webpki-roots = "1"
+tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots", "url"] }
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 16
+strip = true
+
+[profile.dev]
+opt-level = 1

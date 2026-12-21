@@ -1,0 +1,15 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Local/QA artifacts
+/dist/
+/tmp/
+*.log
+.DS_Store
+.env
+
+# Editor / agent dirs
+.hermes/
+.idea/
+.vscode/
