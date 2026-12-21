@@ -174,13 +174,22 @@ fn handle_conn(sock: TcpStream, config: Arc<ServerConfig>) {
     // Drain until the client closes (or a short timeout): dropping the socket
     // while the client's close_notify is still unread makes Windows send RST,
     // which surfaces in reqwest as os error 10053 despite a complete response.
-    let _ = tls.sock.set_read_timeout(Some(Duration::from_millis(200)));
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    let mut drain = [0u8; 64];
+    let _ = tls.sock.set_read_timeout(Some(Duration::from_millis(500)));
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut drain = [0u8; 256];
     while std::time::Instant::now() < deadline {
         match tls.read(&mut drain) {
-            Ok(0) | Err(_) => break,
+            Ok(0) => break,
             Ok(_) => {}
+            // A read timeout is not EOF: keep waiting for the client's close_notify.
+            // Dropping the socket while a close is still in flight makes Windows
+            // send RST (WSAECONNABORTED 10053 on the client).
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(_) => break,
         }
     }
 }
