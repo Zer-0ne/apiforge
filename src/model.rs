@@ -108,7 +108,7 @@ impl Kv {
     }
     pub fn blank() -> Self {
         Kv {
-            enabled: true,
+            enabled: false,
             key: String::new(),
             value: String::new(),
         }

@@ -9,7 +9,6 @@ use eframe::egui::{
 use shadcn_egui::components::button::{
     Button as ShadcnButton, ButtonSize as ShadcnButtonSize, ButtonVariant as ShadcnButtonVariant,
 };
-use shadcn_egui::components::checkbox::Checkbox as ShadcnCheckbox;
 use shadcn_egui::components::input::Input as ShadcnInput;
 use shadcn_egui::components::kbd::Kbd as ShadcnKbd;
 
@@ -122,7 +121,13 @@ pub fn status_pill(ui: &mut Ui, status: u16, text: &str) -> Response {
 
 /// Small 16px checkbox with an ember check mark.
 pub fn checkbox(ui: &mut Ui, checked: &mut bool) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(Vec2::new(16.0, 16.0), Sense::click());
+    let ink = if ui.visuals().dark_mode {
+        Color32::from_rgb(0x16, 0x0F, 0x08)
+    } else {
+        Color32::WHITE
+    };
+    let side = 16.0;
+    let (rect, mut resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     if resp.clicked() {
         *checked = !*checked;
         resp.mark_changed();
@@ -136,14 +141,10 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool) -> Response {
         };
         ui.painter().rect_filled(rect, radius, fill);
         let p = |x: f32, y: f32| rect.min + Vec2::new(x * rect.width(), y * rect.height());
-        ui.painter().line_segment(
-            [p(0.22, 0.52), p(0.43, 0.72)],
-            Stroke::new(1.8, Color32::from_rgb(0x16, 0x0F, 0x08)),
-        );
-        ui.painter().line_segment(
-            [p(0.43, 0.72), p(0.80, 0.30)],
-            Stroke::new(1.8, Color32::from_rgb(0x16, 0x0F, 0x08)),
-        );
+        ui.painter()
+            .line_segment([p(0.22, 0.52), p(0.43, 0.72)], Stroke::new(1.8, ink));
+        ui.painter()
+            .line_segment([p(0.43, 0.72), p(0.80, 0.30)], Stroke::new(1.8, ink));
     } else {
         ui.painter().rect(
             rect,
@@ -348,8 +349,7 @@ pub fn kv_editor(
     // vertically so both stay readable and editable.
     if full_w < 380.0 {
         for (i, row) in rows.iter_mut().enumerate() {
-            let row_blank = row.key.trim().is_empty() && row.value.trim().is_empty();
-            let mut enabled = row.enabled && !row_blank;
+            let mut enabled = row.enabled;
             egui::Frame::new()
                 .fill(crate::theme::bg_card())
                 .stroke(Stroke::new(1.0, crate::theme::border()))
@@ -358,7 +358,7 @@ pub fn kv_editor(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        if ui.add(ShadcnCheckbox::new(&mut enabled)).changed() {
+                        if checkbox(ui, &mut enabled).changed() {
                             row.enabled = enabled;
                             changed = true;
                         }
@@ -471,9 +471,8 @@ pub fn kv_editor(
         }
         ui.horizontal(|ui| {
             ui.add_space(4.0);
-            let row_blank = row.key.trim().is_empty() && row.value.trim().is_empty();
-            let mut enabled = row.enabled && !row_blank;
-            if ui.add(ShadcnCheckbox::new(&mut enabled)).changed() {
+            let mut enabled = row.enabled;
+            if checkbox(ui, &mut enabled).changed() {
                 row.enabled = enabled;
                 changed = true;
             }
@@ -1417,7 +1416,7 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
         ui.horizontal(|ui| {
             ui.add_space(2.0);
             let mut enabled = row.enabled;
-            if ui.add(ShadcnCheckbox::new(&mut enabled)).changed() {
+            if checkbox(ui, &mut enabled).changed() {
                 row.enabled = enabled;
                 changed = true;
             }
