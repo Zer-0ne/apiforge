@@ -90,6 +90,36 @@ pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     resp
 }
 
+/// Small keyboard keycap, e.g. Ctrl+Enter.
+pub fn kbd(ui: &mut Ui, label: &str) -> Response {
+    let font = FontId::new(10.5, FontFamily::Name("mono-medium".into()));
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
+    let size = Vec2::new(galley.size().x + 12.0, 19.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect(
+        rect.translate(Vec2::new(0.0, 1.0)),
+        CornerRadius::same(5),
+        crate::theme::bg(),
+        Stroke::NONE,
+        StrokeKind::Inside,
+    );
+    ui.painter().rect(
+        rect,
+        CornerRadius::same(5),
+        crate::theme::bg_card(),
+        Stroke::new(1.0, crate::theme::border_strong()),
+        StrokeKind::Inside,
+    );
+    ui.painter().galley(
+        rect.center() - galley.size() / 2.0,
+        galley,
+        crate::theme::text_dim(),
+    );
+    resp
+}
+
 /// Text-only button that lights up on hover.
 pub fn ghost_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     let font = FontId::new(12.5, medium_family());
@@ -334,6 +364,19 @@ pub fn tab_button(
         rect.min.x + 10.0,
         rect.center().y - label_galley.size().y / 2.0 - 1.0,
     );
+    if active {
+        ui.painter().rect_filled(
+            rect.shrink2(Vec2::new(4.0, 5.0)),
+            CornerRadius::same(7),
+            crate::theme::bg_hover(),
+        );
+    } else if resp.hovered() {
+        ui.painter().rect_filled(
+            rect.shrink2(Vec2::new(4.0, 5.0)),
+            CornerRadius::same(7),
+            tint(crate::theme::bg_hover(), 120),
+        );
+    }
     ui.painter().galley(text_pos, label_galley, fg);
 
     if let (Some(cg), Some(_ct)) = (count_galley, count_text.as_ref()) {
@@ -355,24 +398,7 @@ pub fn tab_button(
             crate::theme::text_dim(),
         );
     }
-    if active {
-        let underline = egui::Rect::from_min_max(
-            egui::pos2(rect.min.x + 6.0, rect.max.y - 2.0),
-            egui::pos2(rect.max.x - 6.0, rect.max.y),
-        );
-        ui.painter()
-            .rect_filled(underline, CornerRadius::same(1), accent);
-    } else if resp.hovered() {
-        let underline = egui::Rect::from_min_max(
-            egui::pos2(rect.min.x + 6.0, rect.max.y - 1.0),
-            egui::pos2(rect.max.x - 6.0, rect.max.y),
-        );
-        ui.painter().rect_filled(
-            underline,
-            CornerRadius::same(1),
-            crate::theme::border_strong(),
-        );
-    }
+    let _ = accent;
     pointer(ui, &resp, true);
     resp
 }

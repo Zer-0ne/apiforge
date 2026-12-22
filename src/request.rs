@@ -129,15 +129,34 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
         }
         if !narrow_editor {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                kbd(
+                    ui,
+                    &apiforge::keys::pretty_shortcut(&store.settings.shortcuts.new_tab),
+                );
                 ui.label(
-                    RichText::new(format!(
-                        "{} send  ·  {} save  ·  {} new tab",
-                        apiforge::keys::pretty_shortcut(&store.settings.shortcuts.send),
-                        apiforge::keys::pretty_shortcut(&store.settings.shortcuts.save),
-                        apiforge::keys::pretty_shortcut(&store.settings.shortcuts.new_tab)
-                    ))
-                    .size(11.0)
-                    .color(crate::theme::text_faint()),
+                    RichText::new("new tab")
+                        .size(10.5)
+                        .color(crate::theme::text_faint()),
+                );
+                ui.add_space(6.0);
+                kbd(
+                    ui,
+                    &apiforge::keys::pretty_shortcut(&store.settings.shortcuts.save),
+                );
+                ui.label(
+                    RichText::new("save")
+                        .size(10.5)
+                        .color(crate::theme::text_faint()),
+                );
+                ui.add_space(6.0);
+                kbd(
+                    ui,
+                    &apiforge::keys::pretty_shortcut(&store.settings.shortcuts.send),
+                );
+                ui.label(
+                    RichText::new("send")
+                        .size(10.5)
+                        .color(crate::theme::text_faint()),
                 );
             });
         }

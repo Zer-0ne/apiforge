@@ -1839,10 +1839,10 @@ impl eframe::App for ApiForge {
                 egui::Frame::new()
                     .fill(crate::theme::bg())
                     .inner_margin(Margin {
-                        left: 16,
-                        right: 16,
-                        top: 12,
-                        bottom: 0,
+                        left: 12,
+                        right: 12,
+                        top: 10,
+                        bottom: 10,
                     }),
             )
             .show(ui, |ui| {
@@ -1859,23 +1859,25 @@ impl eframe::App for ApiForge {
                     egui::vec2(w, req_h),
                     Layout::top_down(Align::LEFT),
                     |ui| {
-                        let outcome = crate::request::show_request_editor(
-                            ui,
-                            &mut self.tabs[idx],
-                            &self.store,
-                        );
-                        if outcome.send {
-                            self.start_send(idx, &ctx);
-                        }
-                        if outcome.save {
-                            self.save_tab(idx);
-                        }
-                        if outcome.introspect {
-                            self.open_graphql_modal(idx);
-                        }
-                        if outcome.sse {
-                            self.open_sse_modal(idx);
-                        }
+                        panel_card(ui, |ui| {
+                            let outcome = crate::request::show_request_editor(
+                                ui,
+                                &mut self.tabs[idx],
+                                &self.store,
+                            );
+                            if outcome.send {
+                                self.start_send(idx, &ctx);
+                            }
+                            if outcome.save {
+                                self.save_tab(idx);
+                            }
+                            if outcome.introspect {
+                                self.open_graphql_modal(idx);
+                            }
+                            if outcome.sse {
+                                self.open_sse_modal(idx);
+                            }
+                        });
                     },
                 );
                 // Draggable split handle between request editor and response.
@@ -1888,13 +1890,14 @@ impl eframe::App for ApiForge {
                 let line_col = if hot {
                     crate::theme::accent()
                 } else {
-                    crate::theme::border()
+                    crate::theme::border_strong()
                 };
-                ui.painter().hline(
-                    div_rect.x_range(),
-                    div_rect.center().y,
-                    Stroke::new(if hot { 2.0 } else { 1.0 }, line_col),
+                let grip = egui::Rect::from_center_size(
+                    div_rect.center(),
+                    egui::vec2(if hot { 48.0 } else { 32.0 }, if hot { 3.0 } else { 2.0 }),
                 );
+                ui.painter()
+                    .rect_filled(grip, CornerRadius::same(2), line_col);
                 if div_resp.dragged() {
                     let delta = div_resp.drag_delta().y;
                     if delta != 0.0 && total_h > 0.0 {
@@ -1906,41 +1909,44 @@ impl eframe::App for ApiForge {
                     egui::vec2(w, rem),
                     Layout::top_down(Align::LEFT),
                     |ui| {
-                        let has_examples = self.tabs[idx]
-                            .linked
-                            .as_ref()
-                            .and_then(|(c, r)| {
-                                self.store.find_request(c, r).map(|req| req.examples.len())
-                            })
-                            .unwrap_or(0);
-                        let send_sc =
-                            apiforge::keys::pretty_shortcut(&self.store.settings.shortcuts.send);
-                        let outcome =
-                            show_response(ui, &mut self.tabs[idx], has_examples, &send_sc);
-                        if outcome.save_example {
-                            self.save_example(idx);
-                        }
-                        if outcome.save_golden {
-                            self.save_golden(idx);
-                        }
-                        if outcome.diff_golden {
-                            self.diff_golden(idx);
-                        }
-                        if outcome.open_code {
-                            self.open_code_modal(idx);
-                        }
-                        if outcome.open_examples {
-                            if let Some((c, r)) = self.tabs[idx].linked.clone() {
-                                self.modal = Some(Modal::Examples {
-                                    collection_id: c,
-                                    request_id: r,
-                                    selected: None,
-                                });
+                        panel_card(ui, |ui| {
+                            let has_examples = self.tabs[idx]
+                                .linked
+                                .as_ref()
+                                .and_then(|(c, r)| {
+                                    self.store.find_request(c, r).map(|req| req.examples.len())
+                                })
+                                .unwrap_or(0);
+                            let send_sc = apiforge::keys::pretty_shortcut(
+                                &self.store.settings.shortcuts.send,
+                            );
+                            let outcome =
+                                show_response(ui, &mut self.tabs[idx], has_examples, &send_sc);
+                            if outcome.save_example {
+                                self.save_example(idx);
                             }
-                        }
-                        if let Some(msg) = outcome.toast {
-                            self.toast(msg, ToastKind::Info);
-                        }
+                            if outcome.save_golden {
+                                self.save_golden(idx);
+                            }
+                            if outcome.diff_golden {
+                                self.diff_golden(idx);
+                            }
+                            if outcome.open_code {
+                                self.open_code_modal(idx);
+                            }
+                            if outcome.open_examples {
+                                if let Some((c, r)) = self.tabs[idx].linked.clone() {
+                                    self.modal = Some(Modal::Examples {
+                                        collection_id: c,
+                                        request_id: r,
+                                        selected: None,
+                                    });
+                                }
+                            }
+                            if let Some(msg) = outcome.toast {
+                                self.toast(msg, ToastKind::Info);
+                            }
+                        });
                     },
                 );
             });
@@ -2929,6 +2935,19 @@ fn menu_section(ui: &mut Ui, label: &str) {
             .size(10.0)
             .color(crate::theme::text_faint()),
     );
+}
+
+/// A rounded surface used for the request and response work areas.
+fn panel_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(crate::theme::bg_card())
+        .stroke(Stroke::new(1.0, crate::theme::border()))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            add(ui);
+        });
 }
 
 fn sidebar_toggle(ui: &mut Ui, open: bool) -> bool {
