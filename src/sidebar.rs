@@ -262,13 +262,7 @@ impl ApiForge {
                                 Vec2::new(ui.available_width(), 38.0),
                                 Sense::click(),
                             );
-                            if selected {
-                                ui.painter().rect_filled(
-                                    rect,
-                                    CornerRadius::same(7),
-                                    tint(crate::theme::accent(), 26),
-                                );
-                            } else if resp.hovered() {
+                            if selected || resp.hovered() {
                                 ui.painter().rect_filled(
                                     rect,
                                     CornerRadius::same(7),
@@ -1068,17 +1062,14 @@ fn render_tree(
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
                 if selected {
-                    ui.painter().rect_filled(
-                        rect,
-                        CornerRadius::same(7),
-                        tint(crate::theme::accent(), 26),
-                    );
-                    let bar = egui::Rect::from_min_size(
-                        egui::pos2(rect.min.x, rect.min.y + 6.0),
-                        Vec2::new(3.0, rect.height() - 12.0),
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());
+                    let rail = egui::Rect::from_min_size(
+                        egui::pos2(rect.min.x + 1.0, rect.center().y - 8.0),
+                        Vec2::new(2.0, 16.0),
                     );
                     ui.painter()
-                        .rect_filled(bar, CornerRadius::same(2), crate::theme::accent());
+                        .rect_filled(rail, CornerRadius::same(1), crate::theme::accent());
                 } else if resp.hovered() {
                     ui.painter()
                         .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());

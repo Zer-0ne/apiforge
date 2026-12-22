@@ -238,7 +238,7 @@ pub fn show_response(
                 status_pill(ui, resp.status, &resp.status_text);
                 if !compact_header {
                     if let Some(ct) = &resp.content_type {
-                        let short = shorten(ct, 28);
+                        let short = short_content_type(ct);
                         chip(ui, &short, crate::theme::info()).on_hover_text(ct.clone());
                     }
                 }
@@ -589,6 +589,29 @@ pub fn show_response(
         }
     }
     out
+}
+
+/// Compact content-type label for the response header chip.
+fn short_content_type(ct: &str) -> String {
+    let lower = ct.to_ascii_lowercase();
+    let label = if lower.contains("json") {
+        "JSON"
+    } else if lower.contains("event-stream") {
+        "SSE"
+    } else if lower.contains("html") {
+        "HTML"
+    } else if lower.contains("xml") {
+        "XML"
+    } else if lower.starts_with("text/") {
+        "text"
+    } else if lower.contains("javascript") {
+        "JS"
+    } else if lower.contains("octet-stream") {
+        "binary"
+    } else {
+        return shorten(ct, 20);
+    };
+    label.to_string()
 }
 
 /// Card shown in place of the body when a large response was streamed to disk.

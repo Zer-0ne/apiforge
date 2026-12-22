@@ -118,8 +118,6 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
             ui.add_space(2.0);
             if tab.dirty() {
                 chip(ui, "UNSAVED", crate::theme::warn());
-            } else {
-                chip(ui, "SAVED", crate::theme::ok());
             }
         } else {
             chip(ui, "DRAFT", crate::theme::text_dim());
@@ -210,7 +208,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
 fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
     ui.label(
         RichText::new(
-            "Query parameters are appended to the URL. Untick a row to keep it without sending.",
+            "Query parameters are appended to the URL. Untick a row to keep it out of the request.",
         )
         .size(12.0)
         .color(crate::theme::text_faint()),

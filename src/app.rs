@@ -603,7 +603,7 @@ impl ApiForge {
             applied_theme: Some(theme.clone()),
             vault_unlocked_at: None,
             sidebar_open: true,
-            split_ratio: 0.55,
+            split_ratio: 0.62,
         };
         crate::ws_workspaces::init(&mut app);
         app.sync_monitors();
@@ -2046,7 +2046,7 @@ impl ApiForge {
                     RichText::new(active_label)
                         .font(FontId::new(12.5, medium_family()))
                         .color(if self.store.active_env.is_some() {
-                            crate::theme::accent()
+                            crate::theme::text()
                         } else {
                             crate::theme::text_dim()
                         }),
@@ -2416,6 +2416,13 @@ impl ApiForge {
                             .corner_radius(CornerRadius::same(7))
                             .min_size(Vec2::new(0.0, 26.0)),
                         );
+                        if active {
+                            ui.painter().hline(
+                                resp.rect.x_range(),
+                                resp.rect.max.y - 0.5,
+                                Stroke::new(2.0, crate::theme::accent()),
+                            );
+                        }
                         if resp.clicked() {
                             activate = Some(i);
                         }
