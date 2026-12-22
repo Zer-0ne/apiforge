@@ -29,7 +29,11 @@ impl Server {
             while !stop_t.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        let _ = handle_req(stream);
+                        // Handle each connection off the accept loop so a
+                        // keep-alive connection cannot block other clients.
+                        thread::spawn(move || {
+                            let _ = handle_req(stream);
+                        });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(5));
@@ -107,7 +111,7 @@ fn handle_req(stream: TcpStream) -> std::io::Result<()> {
         (500, r#"{"ok":false}"#.to_string())
     };
     let resp = format!(
-        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
         reply.len(),
         reply
     );
