@@ -202,17 +202,29 @@ pub fn show_response(
             } else {
                 Some(tab.tests.len())
             };
-            for (rt, label, count) in [
-                (RespTab::Body, "Body", None),
-                (RespTab::Tests, "Tests", tests_badge),
-                (RespTab::Headers, "Headers", None),
-                (RespTab::Raw, "Raw", None),
-            ] {
-                if tab_button(ui, label, count, tab.resp_tab == rt, crate::theme::accent())
-                    .clicked()
-                {
-                    set_tab = Some(rt);
-                }
+            let order = [
+                RespTab::Body,
+                RespTab::Tests,
+                RespTab::Headers,
+                RespTab::Raw,
+            ];
+            let labels_owned = [
+                "Body".to_string(),
+                match tests_badge {
+                    Some(n) => format!("Tests ({n})"),
+                    None => "Tests".to_string(),
+                },
+                "Headers".to_string(),
+                "Raw".to_string(),
+            ];
+            let labels: Vec<&str> = labels_owned.iter().map(String::as_str).collect();
+            let mut active_idx = order.iter().position(|t| *t == tab.resp_tab).unwrap_or(0);
+            let tabs_resp = ui.add(shadcn_egui::components::tabs::Tabs::new(
+                &mut active_idx,
+                &labels,
+            ));
+            if tabs_resp.changed() {
+                set_tab = Some(order[active_idx]);
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

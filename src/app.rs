@@ -2937,17 +2937,12 @@ fn menu_section(ui: &mut Ui, label: &str) {
     );
 }
 
-/// A rounded surface used for the request and response work areas.
+/// A shadcn card surface for the request and response work areas.
 fn panel_card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
-    egui::Frame::new()
-        .fill(crate::theme::bg_card())
-        .stroke(Stroke::new(1.0, crate::theme::border()))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(12))
-        .show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
-            add(ui);
-        });
+    shadcn_egui::components::card::Card::new().show(ui, |ui| {
+        ui.set_min_size(ui.available_size() - Vec2::new(0.0, 2.0));
+        add(ui);
+    });
 }
 
 fn sidebar_toggle(ui: &mut Ui, open: bool) -> bool {

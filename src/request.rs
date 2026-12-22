@@ -182,21 +182,34 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
     } else {
         Some(1)
     };
-    let tabs: [(&str, ReqTab, Option<usize>); 5] = [
-        ("Params", ReqTab::Params, Some(params_n)),
-        ("Auth", ReqTab::Auth, auth_dot),
-        ("Headers", ReqTab::Headers, Some(headers_n)),
-        ("Body", ReqTab::Body, body_dot),
-        ("Scripts", ReqTab::Scripts, scripts_dot),
+    let order = [
+        ReqTab::Params,
+        ReqTab::Auth,
+        ReqTab::Headers,
+        ReqTab::Body,
+        ReqTab::Scripts,
     ];
-    let row = ui.horizontal(|ui| {
-        for (label, rt, count) in tabs {
-            if tab_button(ui, label, count, tab.req_tab == rt, crate::theme::accent()).clicked() {
-                tab.req_tab = rt;
-            }
-        }
-    });
-    let y = row.response.rect.max.y + 2.0;
+    let with_count = |label: &str, count: Option<usize>| match count {
+        Some(n) if n > 0 => format!("{label} ({n})"),
+        _ => label.to_string(),
+    };
+    let labels_owned = [
+        with_count("Params", Some(params_n)),
+        with_count("Auth", auth_dot),
+        with_count("Headers", Some(headers_n)),
+        with_count("Body", body_dot),
+        with_count("Scripts", scripts_dot),
+    ];
+    let labels: Vec<&str> = labels_owned.iter().map(String::as_str).collect();
+    let mut active_idx = order.iter().position(|t| *t == tab.req_tab).unwrap_or(0);
+    let tabs_resp = ui.add(shadcn_egui::components::tabs::Tabs::new(
+        &mut active_idx,
+        &labels,
+    ));
+    if tabs_resp.changed() {
+        tab.req_tab = order[active_idx];
+    }
+    let y = tabs_resp.rect.max.y + 2.0;
     ui.painter().hline(
         ui.max_rect().x_range(),
         y,

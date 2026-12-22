@@ -1,7 +1,8 @@
 # ApiForge
 
 **A fast, native desktop API client — free, local-first, no account.**
-Built in Rust with [egui/eframe](https://github.com/emilk/egui) as a single binary: Postman-style
+Built in Rust with [egui/eframe](https://github.com/emilk/egui) and
+[shadcn-egui](https://crates.io/crates/shadcn-egui) components as a single binary: Postman-style
 API work without Electron, login walls, telemetry or paid tiers.
 
 > Status: **v0.1.0** (initial open-source release). Linux is the most-tested platform; macOS and

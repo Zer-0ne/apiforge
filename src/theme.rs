@@ -26,8 +26,6 @@ pub struct Palette {
     pub text_faint: Color32,
     pub accent: Color32,
     pub accent_hover: Color32,
-    pub accent_pressed: Color32,
-    pub accent_soft: Color32,
     pub ok: Color32,
     pub warn: Color32,
     pub err: Color32,
@@ -52,8 +50,6 @@ impl Palette {
             text_faint: Color32::from_rgb(0x7B, 0x86, 0x94),
             accent: Color32::from_rgb(0xFF, 0x7A, 0x18),
             accent_hover: Color32::from_rgb(0xFF, 0x93, 0x3D),
-            accent_pressed: Color32::from_rgb(0xE0, 0x63, 0x0A),
-            accent_soft: Color32::from_rgb(0x24, 0x17, 0x0D),
             ok: Color32::from_rgb(0x3D, 0xD6, 0x8C),
             warn: Color32::from_rgb(0xF5, 0xA5, 0x24),
             err: Color32::from_rgb(0xF0, 0x59, 0x6B),
@@ -78,8 +74,6 @@ impl Palette {
             text_faint: Color32::from_rgb(0x6B, 0x77, 0x85),
             accent: Color32::from_rgb(0xE0, 0x63, 0x0A),
             accent_hover: Color32::from_rgb(0xF1, 0x74, 0x1B),
-            accent_pressed: Color32::from_rgb(0xC2, 0x53, 0x06),
-            accent_soft: Color32::from_rgb(0xFD, 0xEB, 0xDA),
             ok: Color32::from_rgb(0x1A, 0x9B, 0x57),
             warn: Color32::from_rgb(0xB8, 0x7A, 0x12),
             err: Color32::from_rgb(0xD0, 0x36, 0x48),
@@ -133,8 +127,6 @@ pub fn palette_from_theme(t: &apiforge::model::ThemeSettings) -> Palette {
             p.text_faint = Color32::from_rgb(0x7D, 0x8D, 0xA8);
             p.accent = Color32::from_rgb(0x38, 0xBD, 0xF8);
             p.accent_hover = Color32::from_rgb(0x5C, 0xCB, 0xFA);
-            p.accent_pressed = Color32::from_rgb(0x0E, 0xA5, 0xE9);
-            p.accent_soft = Color32::from_rgb(0x10, 0x2A, 0x3E);
             p
         }
         "forest" => {
@@ -149,8 +141,6 @@ pub fn palette_from_theme(t: &apiforge::model::ThemeSettings) -> Palette {
             p.border_strong = Color32::from_rgb(0x30, 0x50, 0x3D);
             p.accent = Color32::from_rgb(0x34, 0xD3, 0x99);
             p.accent_hover = Color32::from_rgb(0x5B, 0xE0, 0xB0);
-            p.accent_pressed = Color32::from_rgb(0x10, 0xB9, 0x81);
-            p.accent_soft = Color32::from_rgb(0x10, 0x2F, 0x24);
             p
         }
         "rose" => {
@@ -165,8 +155,6 @@ pub fn palette_from_theme(t: &apiforge::model::ThemeSettings) -> Palette {
             p.border_strong = Color32::from_rgb(0x55, 0x36, 0x47);
             p.accent = Color32::from_rgb(0xFB, 0x71, 0x85);
             p.accent_hover = Color32::from_rgb(0xFC, 0x8C, 0x9C);
-            p.accent_pressed = Color32::from_rgb(0xE1, 0x1D, 0x48);
-            p.accent_soft = Color32::from_rgb(0x3A, 0x1B, 0x26);
             p
         }
         _ => Palette::ember(),
@@ -227,8 +215,6 @@ pub fn palette_from_theme(t: &apiforge::model::ThemeSettings) -> Palette {
     if let Some(acc) = parse_hex(&t.accent) {
         p.accent = acc;
         p.accent_hover = mix(acc, Color32::WHITE, 0.18);
-        p.accent_pressed = mix(acc, Color32::BLACK, 0.18);
-        p.accent_soft = mix(acc, p.bg, 0.80);
     }
     p
 }
@@ -275,8 +261,6 @@ palette_fn!(
     text_faint,
     accent,
     accent_hover,
-    accent_pressed,
-    accent_soft,
     ok,
     warn,
     err,
@@ -298,7 +282,7 @@ pub fn bold_family() -> FontFamily {
     FontFamily::Name("bold".into())
 }
 
-pub fn install_fonts(ctx: &egui::Context) {
+pub fn font_definitions() -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
 
     let faces: [(&str, &'static [u8]); 6] = [
@@ -361,7 +345,11 @@ pub fn install_fonts(ctx: &egui::Context) {
         FontFamily::Name("mono-medium".into()),
         vec!["jbm-medium".into(), "jbm-regular".into()],
     );
-    ctx.set_fonts(fonts);
+    fonts
+}
+
+pub fn install_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
 }
 
 /// Apply the default ember theme.
@@ -381,6 +369,7 @@ pub fn apply_prefs(ctx: &egui::Context, t: &apiforge::model::ThemeSettings) {
     } else {
         egui::ThemePreference::Dark
     });
+    apply_shadcn(ctx, p, light);
     let scale = t.font_scale.clamp(0.75, 1.6);
     let compact = t.compact;
     ctx.all_styles_mut(|style| {
@@ -482,7 +471,7 @@ pub fn apply_prefs(ctx: &egui::Context, t: &apiforge::model::ThemeSettings) {
         };
         v.widgets.active = egui::style::WidgetVisuals {
             bg_fill: p.accent,
-            weak_bg_fill: p.accent_soft,
+            weak_bg_fill: p.bg_hover,
             bg_stroke: Stroke::new(1.0, p.accent),
             fg_stroke: Stroke::new(1.0, p.accent_hover),
             corner_radius: radius,
@@ -491,6 +480,47 @@ pub fn apply_prefs(ctx: &egui::Context, t: &apiforge::model::ThemeSettings) {
         v.widgets.open = v.widgets.active;
         style.visuals = v;
     });
+}
+
+/// Map the ApiForge palette onto the shadcn-egui theme so shadcn components
+/// share the app's colours, fonts and radius.
+fn apply_shadcn(ctx: &egui::Context, p: Palette, light: bool) {
+    use shadcn_egui::{Palette as Sp, Theme as STheme};
+    let ink = if light {
+        Color32::from_rgb(0xFF, 0xFF, 0xFF)
+    } else {
+        Color32::from_rgb(0x16, 0x0F, 0x09)
+    };
+    let sp = Sp {
+        background: p.bg,
+        foreground: p.text,
+        card: p.bg_card,
+        card_foreground: p.text,
+        popover: p.bg_card,
+        popover_foreground: p.text,
+        primary: p.accent,
+        primary_foreground: ink,
+        secondary: p.bg_hover,
+        secondary_foreground: p.text,
+        muted: p.bg_sidebar,
+        muted_foreground: p.text_dim,
+        accent: p.bg_hover,
+        accent_foreground: p.text,
+        destructive: p.err,
+        destructive_foreground: ink,
+        border: p.border,
+        input: p.border_strong,
+        ring: p.accent,
+        chart: [p.accent, p.info, p.ok, p.warn, p.purple],
+    };
+    let mut theme = STheme::vega();
+    theme.radius = 10.0;
+    if light {
+        theme.light = sp;
+    } else {
+        theme.dark = sp;
+    }
+    theme.apply_with_fonts(ctx, font_definitions());
 }
 
 // --- colour helpers --------------------------------------------------------

@@ -6,6 +6,12 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontFamily, FontId, Response, RichText,
     ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
+use shadcn_egui::components::button::{
+    Button as ShadcnButton, ButtonSize as ShadcnButtonSize, ButtonVariant as ShadcnButtonVariant,
+};
+use shadcn_egui::components::checkbox::Checkbox as ShadcnCheckbox;
+use shadcn_egui::components::input::Input as ShadcnInput;
+use shadcn_egui::components::kbd::Kbd as ShadcnKbd;
 
 fn pointer(ui: &Ui, resp: &Response, enabled: bool) {
     if enabled && resp.hovered() {
@@ -15,134 +21,35 @@ fn pointer(ui: &Ui, resp: &Response, enabled: bool) {
 
 /// Filled ember button used for the primary action (Send / Save in dialogs).
 pub fn brand_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    let font = FontId::new(13.0, semibold_family());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let size = Vec2::new((galley.size().x + 34.0).max(88.0), 34.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let ink = Color32::from_rgb(0x16, 0x0F, 0x09);
-    let (fill, fg) = if !enabled {
-        (crate::theme::accent_soft(), crate::theme::text_faint())
-    } else if resp.is_pointer_button_down_on() {
-        (crate::theme::accent_pressed(), ink)
-    } else if resp.hovered() {
-        (crate::theme::accent_hover(), ink)
-    } else {
-        (crate::theme::accent(), ink)
-    };
-    let radius = CornerRadius::same(10);
-    ui.painter().rect_filled(
-        rect.translate(Vec2::new(0.0, 1.0)),
-        radius,
-        Color32::from_black_alpha(90),
-    );
-    ui.painter().rect_filled(rect, radius, fill);
-    if enabled {
-        let gloss =
-            egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x, rect.center().y + 1.0));
-        ui.painter()
-            .rect_filled(gloss, CornerRadius::same(10), tint(Color32::WHITE, 16));
-    }
-    let pos = rect.center() - galley.size() / 2.0;
-    ui.painter().galley(pos, galley, fg);
-    pointer(ui, &resp, enabled);
-    resp
+    ui.add_enabled(
+        enabled,
+        ShadcnButton::new(label).size(ShadcnButtonSize::Default),
+    )
 }
 
 /// Outlined button for secondary actions.
 pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    let font = FontId::new(13.0, medium_family());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let size = Vec2::new(galley.size().x + 26.0, 34.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let (fill, stroke_c, fg) = if !enabled {
-        (
-            crate::theme::bg_input(),
-            crate::theme::border(),
-            crate::theme::text_faint(),
-        )
-    } else if resp.hovered() {
-        (
-            crate::theme::bg_hover(),
-            crate::theme::border_strong(),
-            Color32::WHITE,
-        )
-    } else {
-        (
-            crate::theme::bg_input(),
-            crate::theme::border(),
-            crate::theme::text(),
-        )
-    };
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(10),
-        fill,
-        Stroke::new(1.0, stroke_c),
-        StrokeKind::Inside,
-    );
-    let pos = rect.center() - galley.size() / 2.0;
-    ui.painter().galley(pos, galley, fg);
-    pointer(ui, &resp, enabled);
-    resp
+    ui.add_enabled(
+        enabled,
+        ShadcnButton::new(label)
+            .variant(ShadcnButtonVariant::Outline)
+            .size(ShadcnButtonSize::Default),
+    )
 }
 
 /// Small keyboard keycap, e.g. Ctrl+Enter.
 pub fn kbd(ui: &mut Ui, label: &str) -> Response {
-    let font = FontId::new(10.5, FontFamily::Name("mono-medium".into()));
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let size = Vec2::new(galley.size().x + 12.0, 19.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect(
-        rect.translate(Vec2::new(0.0, 1.0)),
-        CornerRadius::same(5),
-        crate::theme::bg(),
-        Stroke::NONE,
-        StrokeKind::Inside,
-    );
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(5),
-        crate::theme::bg_card(),
-        Stroke::new(1.0, crate::theme::border_strong()),
-        StrokeKind::Inside,
-    );
-    ui.painter().galley(
-        rect.center() - galley.size() / 2.0,
-        galley,
-        crate::theme::text_dim(),
-    );
-    resp
+    ui.add(ShadcnKbd::new(label))
 }
 
 /// Text-only button that lights up on hover.
 pub fn ghost_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    let font = FontId::new(12.5, medium_family());
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), font, Color32::PLACEHOLDER);
-    let size = Vec2::new(galley.size().x + 18.0, 28.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    if resp.hovered() && enabled {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(8), crate::theme::bg_hover());
-    }
-    let fg = if !enabled {
-        crate::theme::text_faint()
-    } else if resp.hovered() {
-        Color32::WHITE
-    } else {
-        crate::theme::text_dim()
-    };
-    let pos = rect.center() - galley.size() / 2.0;
-    ui.painter().galley(pos, galley, fg);
-    pointer(ui, &resp, enabled);
-    resp
+    ui.add_enabled(
+        enabled,
+        ShadcnButton::new(label)
+            .variant(ShadcnButtonVariant::Ghost)
+            .size(ShadcnButtonSize::Sm),
+    )
 }
 
 /// Square icon-sized button (28x28) with a text glyph.
@@ -252,75 +159,8 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool) -> Response {
 
 /// Segmented control. Returns true when the selection changed.
 pub fn segmented(ui: &mut Ui, options: &[&str], selected: &mut usize) -> bool {
-    let font_active = FontId::new(12.5, semibold_family());
-    let font_idle = FontId::new(12.5, medium_family());
-    let mut widths = Vec::new();
-    for (i, opt) in options.iter().enumerate() {
-        let font = if i == *selected {
-            font_active.clone()
-        } else {
-            font_idle.clone()
-        };
-        let g = ui
-            .painter()
-            .layout_no_wrap((*opt).to_owned(), font, Color32::PLACEHOLDER);
-        widths.push(g.size().x + 22.0);
-    }
-    let total_w: f32 = widths.iter().sum::<f32>() + 8.0;
-    let (rect, _resp) = ui.allocate_exact_size(Vec2::new(total_w, 30.0), Sense::hover());
-    ui.painter().rect(
-        rect,
-        CornerRadius::same(10),
-        crate::theme::bg_input(),
-        Stroke::new(1.0, crate::theme::border()),
-        StrokeKind::Inside,
-    );
-    let mut changed = false;
-    let mut x = rect.min.x + 4.0;
-    for (i, opt) in options.iter().enumerate() {
-        let w = widths[i];
-        let item_rect = egui::Rect::from_min_size(
-            egui::pos2(x, rect.min.y + 3.0),
-            Vec2::new(w, rect.height() - 6.0),
-        );
-        let id = ui.scope_id().with(("seg", opt));
-        let resp = ui.interact(item_rect, id, Sense::click());
-        if *selected == i {
-            ui.painter()
-                .rect_filled(item_rect, CornerRadius::same(7), crate::theme::bg_hover());
-        } else if resp.hovered() {
-            ui.painter().rect_filled(
-                item_rect,
-                CornerRadius::same(7),
-                tint(crate::theme::bg_hover(), 120),
-            );
-        }
-        let font = if *selected == i {
-            font_active.clone()
-        } else {
-            font_idle.clone()
-        };
-        let fg = if *selected == i || resp.hovered() {
-            crate::theme::text()
-        } else {
-            crate::theme::text_dim()
-        };
-        let g = ui
-            .painter()
-            .layout_no_wrap((*opt).to_owned(), font, Color32::PLACEHOLDER);
-        let pos = egui::pos2(
-            item_rect.center().x - g.size().x / 2.0,
-            item_rect.center().y - g.size().y / 2.0,
-        );
-        ui.painter().galley(pos, g, fg);
-        if resp.clicked() && *selected != i {
-            *selected = i;
-            changed = true;
-        }
-        pointer(ui, &resp, true);
-        x += w;
-    }
-    changed
+    ui.add(shadcn_egui::components::tabs::Tabs::new(selected, options))
+        .changed()
 }
 
 /// Underlined tab used for Params / Headers / Body / Auth and response tabs.
@@ -442,38 +282,16 @@ fn text_input_impl(
     width: Option<f32>,
     secret: bool,
 ) -> Response {
-    let font = if mono {
-        FontId::new(12.5, FontFamily::Monospace)
-    } else {
-        FontId::new(13.0, FontFamily::Proportional)
-    };
-    let frame = egui::Frame::new()
-        .fill(crate::theme::bg_input())
-        .stroke(Stroke::new(1.0, crate::theme::border()))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(10, 7));
-    let mut te = egui::TextEdit::singleline(value)
-        .font(font)
-        .text_color(crate::theme::text())
-        .frame(frame)
-        .hint_text(RichText::new(hint).color(crate::theme::text_faint()));
-    if secret {
-        te = te.password(true);
+    let max_w = width.unwrap_or_else(|| ui.available_width());
+    let mut input = ShadcnInput::new(value)
+        .hint(hint)
+        .max_width(max_w)
+        .monospace(mono)
+        .password(secret);
+    if max_w <= 0.0 {
+        input = input.max_width(f32::INFINITY);
     }
-    if let Some(w) = width {
-        te = te.desired_width((w - 22.0).max(24.0));
-    }
-    let out = te.show(ui);
-    let response = out.response.response;
-    if response.has_focus() {
-        ui.painter().rect_stroke(
-            response.rect,
-            CornerRadius::same(10),
-            Stroke::new(1.0, crate::theme::accent()),
-            StrokeKind::Outside,
-        );
-    }
-    response
+    ui.add(input)
 }
 
 /// Multiline monospace editor.
@@ -540,7 +358,7 @@ pub fn kv_editor(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        if checkbox(ui, &mut enabled).changed() {
+                        if ui.add(ShadcnCheckbox::new(&mut enabled)).changed() {
                             row.enabled = enabled;
                             changed = true;
                         }
@@ -601,15 +419,9 @@ pub fn kv_editor(
         }
         if ui
             .add(
-                egui::Button::new(
-                    RichText::new("+ Add row")
-                        .font(FontId::new(12.0, medium_family()))
-                        .color(crate::theme::text_dim()),
-                )
-                .fill(Color32::TRANSPARENT)
-                .stroke(Stroke::new(1.0, crate::theme::border()))
-                .corner_radius(CornerRadius::same(8))
-                .min_size(Vec2::new(104.0, 28.0)),
+                ShadcnButton::new("+ Add row")
+                    .variant(ShadcnButtonVariant::Ghost)
+                    .size(ShadcnButtonSize::Sm),
             )
             .clicked()
         {
@@ -661,7 +473,7 @@ pub fn kv_editor(
             ui.add_space(4.0);
             let row_blank = row.key.trim().is_empty() && row.value.trim().is_empty();
             let mut enabled = row.enabled && !row_blank;
-            if checkbox(ui, &mut enabled).changed() {
+            if ui.add(ShadcnCheckbox::new(&mut enabled)).changed() {
                 row.enabled = enabled;
                 changed = true;
             }
@@ -755,15 +567,9 @@ pub fn kv_editor(
 
     if ui
         .add(
-            egui::Button::new(
-                RichText::new("+ Add row")
-                    .font(FontId::new(12.0, medium_family()))
-                    .color(crate::theme::text_dim()),
-            )
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, crate::theme::border()))
-            .corner_radius(CornerRadius::same(8))
-            .min_size(Vec2::new(104.0, 28.0)),
+            ShadcnButton::new("+ Add row")
+                .variant(ShadcnButtonVariant::Ghost)
+                .size(ShadcnButtonSize::Sm),
         )
         .clicked()
     {
@@ -1611,7 +1417,7 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
         ui.horizontal(|ui| {
             ui.add_space(2.0);
             let mut enabled = row.enabled;
-            if checkbox(ui, &mut enabled).changed() {
+            if ui.add(ShadcnCheckbox::new(&mut enabled)).changed() {
                 row.enabled = enabled;
                 changed = true;
             }

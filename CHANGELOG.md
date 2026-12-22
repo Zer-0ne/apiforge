@@ -5,6 +5,10 @@ All notable changes to ApiForge are documented here. Format loosely follows
 
 ## [0.1.0] — Unreleased / initial open-source release
 
+### Changed (UI) — shadcn-egui component layer
+- Adopted `shadcn-egui` (MIT, egui 0.38) for buttons, text inputs, checkboxes, tabs, card surfaces and keyboard chips, mapped onto the ApiForge palette, fonts and radius.
+- Request and response panels are shadcn cards; request/response/sidebar tabs use the shadcn Tabs component.
+
 ### Fixed (UI pass) — responsive layout, modals, wrapping
 - Settings tabs no longer expand past the window (vertical layout inside the tab scroll area, pane width follows available width; small-window scaling).
 - Bounded multiline code editors; Collection runner buttons stay visible; Load test, Mock fault grid, Cookies and Flows modal spacing cleaned up.
