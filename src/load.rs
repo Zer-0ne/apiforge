@@ -383,26 +383,29 @@ mod tests {
             while !st.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut sock, _)) => {
-                        let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
-                        let _ = sock.set_nodelay(true);
-                        // Handle several keep-alive requests per connection.
-                        loop {
-                            let mut buf = [0u8; 1024];
-                            let n = match sock.read(&mut buf) {
-                                Ok(0) | Err(_) => break,
-                                Ok(n) => n,
-                            };
-                            let _ = n;
-                            let body = r#"{"ok":true}"#;
-                            let resp = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
-                            body.len(),
-                            body
-                        );
-                            if sock.write_all(resp.as_bytes()).is_err() {
-                                break;
+                        // One thread per connection: a keep-alive loop must not
+                        // starve the accept loop for other virtual users.
+                        std::thread::spawn(move || {
+                            let _ = sock.set_read_timeout(Some(Duration::from_secs(2)));
+                            let _ = sock.set_write_timeout(Some(Duration::from_secs(2)));
+                            let _ = sock.set_nodelay(true);
+                            loop {
+                                let mut buf = [0u8; 1024];
+                                match sock.read(&mut buf) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(_) => {}
+                                }
+                                let body = r#"{"ok":true}"#;
+                                let resp = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+                                    body.len(),
+                                    body
+                                );
+                                if sock.write_all(resp.as_bytes()).is_err() {
+                                    break;
+                                }
                             }
-                        }
+                        });
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(2));
