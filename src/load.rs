@@ -265,7 +265,8 @@ pub fn run_load(
             // One reqwest client per virtual user: a client per request would
             // open a fresh TCP connection every time and overwhelm the server
             // (Windows aborts sockets with WSAECONNABORTED under that churn).
-            let client = http::build_client(&settings, settings.timeout_secs).ok();
+            let mut client = http::build_client(&settings, settings.timeout_secs).ok();
+            let mut broken_client = false;
             let mut idx = vu % prepared.len().max(1);
             while Instant::now() < deadline && !stop_shared.load(Ordering::Relaxed) {
                 let iter_start = Instant::now();
@@ -301,7 +302,15 @@ pub fn run_load(
                                 g.push(format!("{} {} -> {e}", req.method, req.url));
                             }
                         }
+                        // Drop the pooled client after a transport error so the
+                        // next attempt opens a fresh connection instead of
+                        // reusing a socket the OS already aborted.
+                        broken_client = true;
                     }
+                }
+                if broken_client {
+                    broken_client = false;
+                    client = http::build_client(&settings, settings.timeout_secs).ok();
                 }
                 total_done.fetch_add(1, Ordering::Relaxed);
                 if let Some(interval) = min_interval {

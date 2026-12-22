@@ -65,59 +65,62 @@ impl Drop for Server {
 
 fn handle_req(stream: TcpStream) -> std::io::Result<()> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let mut reader = BufReader::new(stream);
-    let mut lines = Vec::new();
     loop {
-        let mut buf = Vec::new();
-        let n = reader.read_until(b'\n', &mut buf)?;
-        if n == 0 {
-            return Ok(());
-        }
-        let line = String::from_utf8_lossy(&buf).trim().to_string();
-        if line.is_empty() {
-            break;
-        }
-        lines.push(line);
-    }
-    let first = lines.first().cloned().unwrap_or_default();
-    let mut parts = first.split_whitespace();
-    let method = parts.next().unwrap_or("").to_string();
-    let path = parts.next().unwrap_or("").to_string();
-    let mut clen = 0usize;
-    let mut auth = String::new();
-    for l in lines.iter().skip(1) {
-        if let Some((k, v)) = l.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                clen = v.trim().parse().unwrap_or(0);
+        let mut lines = Vec::new();
+        loop {
+            let mut buf = Vec::new();
+            let n = reader.read_until(b'\n', &mut buf)?;
+            if n == 0 {
+                return Ok(());
             }
-            if k.trim().eq_ignore_ascii_case("authorization") {
-                auth = v.trim().to_string();
+            let line = String::from_utf8_lossy(&buf).trim().to_string();
+            if line.is_empty() {
+                break;
+            }
+            lines.push(line);
+        }
+        let first = lines.first().cloned().unwrap_or_default();
+        let mut parts = first.split_whitespace();
+        let method = parts.next().unwrap_or("").to_string();
+        let path = parts.next().unwrap_or("").to_string();
+        let mut clen = 0usize;
+        let mut auth = String::new();
+        for l in lines.iter().skip(1) {
+            if let Some((k, v)) = l.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("content-length") {
+                    clen = v.trim().parse().unwrap_or(0);
+                }
+                if k.trim().eq_ignore_ascii_case("authorization") {
+                    auth = v.trim().to_string();
+                }
             }
         }
-    }
-    let mut body = vec![0u8; clen];
-    if clen > 0 {
-        reader.read_exact(&mut body)?;
-    }
-    let (status, reply) = if path.starts_with("/secret") {
-        if auth == "Bearer vault-token-xyz" {
-            (200, r#"{"ok":true,"secret":"matched"}"#.to_string())
+        let mut body = vec![0u8; clen];
+        if clen > 0 {
+            reader.read_exact(&mut body)?;
+        }
+        let (status, reply) = if path.starts_with("/secret") {
+            if auth == "Bearer vault-token-xyz" {
+                (200, r#"{"ok":true,"secret":"matched"}"#.to_string())
+            } else {
+                (401, r#"{"ok":false,"error":"bad secret"}"#.to_string())
+            }
+        } else if path.starts_with("/ok") {
+            (200, format!("{{\"ok\":true,\"method\":\"{method}\"}}"))
         } else {
-            (401, r#"{"ok":false,"error":"bad secret"}"#.to_string())
-        }
-    } else if path.starts_with("/ok") {
-        (200, format!("{{\"ok\":true,\"method\":\"{method}\"}}"))
-    } else {
-        (500, r#"{"ok":false}"#.to_string())
-    };
-    let resp = format!(
-        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
-        reply.len(),
-        reply
-    );
-    let s = reader.get_mut();
-    s.write_all(resp.as_bytes())?;
-    s.flush()
+            (500, r#"{"ok":false}"#.to_string())
+        };
+        let resp = format!(
+            "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
+            reply.len(),
+            reply
+        );
+        let s = reader.get_mut();
+        s.write_all(resp.as_bytes())?;
+        s.flush()?;
+    }
 }
 
 fn temp_home(tag: &str) -> PathBuf {
