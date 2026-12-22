@@ -524,10 +524,35 @@ pub fn fetch_schema_from_proto(target: &str, proto_source: &str) -> Result<GrpcS
     fetch_schema_from_proto_with_includes(target, proto_source, "")
 }
 
-/// Split an include-dirs string (`:` on Unix, `;` on Windows; both accepted).
+/// Split an include-dirs string. `;` always separates; `:` separates too,
+/// except that on Windows a single-letter segment before a `\` or `/` (or at
+/// the end) is a drive prefix, so `C:\protos;D:/more` stays two dirs and
+/// `C:\protos` stays one.
 pub fn parse_proto_includes(list: &str) -> Vec<std::path::PathBuf> {
-    list.split([':', ';'])
-        .map(str::trim)
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let chars: Vec<char> = list.chars().collect();
+    for (i, ch) in chars.iter().enumerate() {
+        if *ch == ';' {
+            parts.push(std::mem::take(&mut cur));
+            continue;
+        }
+        if *ch == ':' {
+            let drive = cfg!(windows)
+                && cur.trim().chars().count() == 1
+                && cur.trim().chars().all(|c| c.is_ascii_alphabetic())
+                && matches!(chars.get(i + 1), Some('\\') | Some('/'));
+            if !drive {
+                parts.push(std::mem::take(&mut cur));
+                continue;
+            }
+        }
+        cur.push(*ch);
+    }
+    parts.push(cur);
+    parts
+        .iter()
+        .map(|s| s.trim())
         .filter(|s| !s.is_empty())
         .map(std::path::PathBuf::from)
         .collect()
@@ -976,6 +1001,14 @@ service Svc { rpc Get (common.Item) returns (common.Item); }
         let inc2 = format!("{}:{}", root.display(), shared.display());
         assert!(fetch_schema_from_proto_with_includes("http://x", main, &inc2).is_ok());
         assert_eq!(parse_proto_includes(" /a : /b ; /c ").len(), 3);
+        #[cfg(windows)]
+        {
+            let win = parse_proto_includes(r"C:\protos;D:/more;E:\");
+            assert_eq!(win.len(), 3, "{win:?}");
+            assert_eq!(win[0], std::path::PathBuf::from(r"C:\protos"));
+        }
+        #[cfg(not(windows))]
+        assert_eq!(parse_proto_includes("/a:/b").len(), 2);
         // Missing include dir → clear error; missing import → compile error.
         let err =
             match fetch_schema_from_proto_with_includes("http://x", main, "/definitely/not/here") {

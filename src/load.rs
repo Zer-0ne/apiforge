@@ -384,15 +384,24 @@ mod tests {
                 match listener.accept() {
                     Ok((mut sock, _)) => {
                         let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
-                        let mut buf = [0u8; 1024];
-                        let _ = sock.read(&mut buf);
-                        let body = r#"{"ok":true}"#;
-                        let resp = format!(
+                        // Handle several keep-alive requests per connection.
+                        loop {
+                            let mut buf = [0u8; 1024];
+                            let n = match sock.read(&mut buf) {
+                                Ok(0) | Err(_) => break,
+                                Ok(n) => n,
+                            };
+                            let _ = n;
+                            let body = r#"{"ok":true}"#;
+                            let resp = format!(
                             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                             body.len(),
                             body
                         );
-                        let _ = sock.write_all(resp.as_bytes());
+                            if sock.write_all(resp.as_bytes()).is_err() {
+                                break;
+                            }
+                        }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         std::thread::sleep(Duration::from_millis(2));
