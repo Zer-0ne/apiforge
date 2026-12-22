@@ -362,6 +362,35 @@ fn af_send_req(
 // JS prelude (defines console + pm.* on top of the native hooks)
 // ---------------------------------------------------------------------------
 
+fn af_crypto(
+    _this: &JsValue,
+    args: &[JsValue],
+    ctx: &mut Context,
+) -> boa_engine::JsResult<JsValue> {
+    let op = arg_str(args, 0, ctx).to_ascii_lowercase();
+    let a = arg_str(args, 1, ctx);
+    let b = arg_str(args, 2, ctx);
+    let out: String = match op.as_str() {
+        "sha256" => crate::auth::sha256_hex(a.as_bytes()),
+        "md5" => crate::auth::md5_hex(a.as_bytes()),
+        "hmacsha256" | "hmac_sha256" => {
+            let mac = crate::auth::hmac_sha256(a.as_bytes(), b.as_bytes());
+            mac.iter().map(|x| format!("{x:02x}")).collect()
+        }
+        "hmacsha1" | "hmac_sha1" => {
+            let mac = crate::auth::hmac_sha1(a.as_bytes(), b.as_bytes());
+            mac.iter().map(|x| format!("{x:02x}")).collect()
+        }
+        "base64encode" | "base64" => crate::auth::base64_encode(a.as_bytes()),
+        "base64decode" => match crate::auth::base64_decode(&a) {
+            Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            None => String::new(),
+        },
+        _ => String::new(),
+    };
+    Ok(ret_str(out))
+}
+
 const PRELUDE: &str = r#"
 var __fmt = function (v) {
   try {
@@ -458,6 +487,14 @@ var pm = {
   iterationData: __mkScope('data'),
   info: JSON.parse(__af_info()),
   expect: __expect,
+  crypto: {
+    sha256: function (s) { return __af_crypto('sha256', String(s), ''); },
+    md5: function (s) { return __af_crypto('md5', String(s), ''); },
+    hmacSha256: function (key, data) { return __af_crypto('hmacSha256', String(key), String(data)); },
+    hmacSha1: function (key, data) { return __af_crypto('hmacSha1', String(key), String(data)); },
+    base64Encode: function (s) { return __af_crypto('base64Encode', String(s), ''); },
+    base64Decode: function (s) { return __af_crypto('base64Decode', String(s), ''); }
+  },
   test: function (name, fn) {
     try { fn(); __af_test_record(String(name), true, ''); }
     catch (e) { __af_test_record(String(name), false, String((e && e.message) || e)); }
@@ -564,7 +601,7 @@ pub fn run(input: ScriptInput<'_>) -> ScriptOutcome {
         &str,
         usize,
         fn(&JsValue, &[JsValue], &mut Context) -> boa_engine::JsResult<JsValue>,
-    ); 11] = [
+    ); 12] = [
         ("__af_var_get", 2, af_var_get),
         ("__af_var_set", 3, af_var_set),
         ("__af_var_unset", 2, af_var_unset),
@@ -576,6 +613,7 @@ pub fn run(input: ScriptInput<'_>) -> ScriptOutcome {
         ("__af_req_header_remove", 1, af_req_header_remove),
         ("__af_resp_info", 0, af_resp_info),
         ("__af_info", 0, af_info),
+        ("__af_crypto", 3, af_crypto),
     ];
     let mut setup_err: Option<String> = None;
     for (name, len, f) in natives {
@@ -797,5 +835,19 @@ mod tests {
     fn infinite_loop_is_stopped_by_loop_limit() {
         let out = run_s("while (true) {}");
         assert!(out.error.is_some());
+    }
+    #[test]
+    fn pm_crypto_helpers_work() {
+        let out = run_s(
+            r#"
+            pm.test("sha256", function () { pm.expect(pm.crypto.sha256("abc")).to.equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"); });
+            pm.test("md5", function () { pm.expect(pm.crypto.md5("abc")).to.equal("900150983cd24fb0d6963f7d28e17f72"); });
+            pm.test("hmac", function () { pm.expect(pm.crypto.hmacSha256("key", "data").length).to.equal(64); });
+            pm.test("b64", function () { pm.expect(pm.crypto.base64Encode("hi")).to.equal("aGk="); pm.expect(pm.crypto.base64Decode("aGk=")).to.equal("hi"); });
+        "#,
+        );
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert_eq!(out.tests.len(), 4, "{:?}", out.tests);
+        assert!(out.tests.iter().all(|t| t.passed), "{:?}", out.tests);
     }
 }

@@ -5,69 +5,13 @@ use crate::theme::*;
 use crate::widgets::*;
 use apiforge::jsonfmt;
 use apiforge::model::*;
-use eframe::egui::{
-    self, Align, CornerRadius, FontFamily, FontId, Layout, Margin, RichText, ScrollArea, Stroke, Ui,
-};
+use eframe::egui::{self, Align, FontFamily, FontId, Layout, RichText, ScrollArea, Stroke, Ui};
 
 pub struct EditorOutcome {
     pub send: bool,
     pub save: bool,
     pub introspect: bool,
     pub sse: bool,
-}
-
-pub fn preview_url(spec: &RequestSpec, bag: &VarBag) -> String {
-    let resolved = bag.resolve(&spec.url);
-    let mut url = spec.normalized_url(&resolved);
-    if url.is_empty() {
-        return String::new();
-    }
-    // path variables
-    for pv in spec
-        .path_vars
-        .iter()
-        .filter(|r| r.enabled && !r.key.trim().is_empty())
-    {
-        let encoded = url_encode(&bag.resolve(&pv.value));
-        if let Some((prefix, rest)) = split_origin(&url) {
-            let (path, query) = match rest.find('?') {
-                Some(q) => (&rest[..q], &rest[q..]),
-                None => (rest, ""),
-            };
-            let new_path: Vec<String> = path
-                .split('/')
-                .map(|seg| {
-                    if seg.strip_prefix(':') == Some(pv.key.trim()) {
-                        encoded.clone()
-                    } else {
-                        seg.to_string()
-                    }
-                })
-                .collect();
-            url = format!("{prefix}{}{query}", new_path.join("/"));
-        }
-    }
-    let pairs: Vec<(String, String)> = active_kv(&spec.params)
-        .into_iter()
-        .map(|(k, v)| (bag.resolve(k), bag.resolve(v)))
-        .collect();
-    if !pairs.is_empty() {
-        let encoded: Vec<String> = pairs
-            .iter()
-            .map(|(k, v)| format!("{}={}", url_encode(k), url_encode(v)))
-            .collect();
-        url.push(if url.contains('?') { '&' } else { '?' });
-        url.push_str(&encoded.join("&"));
-    }
-    url
-}
-
-fn split_origin(url: &str) -> Option<(&str, &str)> {
-    let pos = url.find("://")?;
-    let after = &url[pos + 3..];
-    let slash = after.find('/')?;
-    let cut = pos + 3 + slash;
-    Some((&url[..cut], &url[cut..]))
 }
 
 pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorOutcome {
@@ -79,6 +23,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
     };
     let settings = &store.settings;
     let collection_id = tab.linked.as_ref().map(|(c, _)| c.as_str());
+    let narrow_editor = ui.available_width() < 760.0;
 
     // ---- toolbar -----------------------------------------------------------
     ui.horizontal(|ui| {
@@ -107,7 +52,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
             if secondary_button(ui, "Save", can_save).clicked() {
                 out.save = true;
             }
-            if ghost_button(ui, "SSE", !tab.spec.url.trim().is_empty())
+            if secondary_button(ui, "SSE", !tab.spec.url.trim().is_empty())
                 .on_hover_text(
                     "Open a live text/event-stream for this request (Server-Sent Events)",
                 )
@@ -117,7 +62,11 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
             }
             if tab.inflight.is_some() {
                 let _ = brand_button(ui, "Sending…", false);
-                ui.add(egui::Spinner::new().size(15.0).color(ACCENT));
+                ui.add(
+                    egui::Spinner::new()
+                        .size(15.0)
+                        .color(crate::theme::accent()),
+                );
             } else if brand_button(ui, "Send", true).clicked() {
                 out.send = true;
             }
@@ -151,30 +100,49 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                 .find_collection(&col_id)
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "Collection".into());
-            ui.label(RichText::new(col_name).size(11.5).color(TEXT_FAINT));
-            ui.label(RichText::new("/").size(11.5).color(TEXT_FAINT));
-            ui.label(RichText::new(tab.title.clone()).size(11.5).color(TEXT_DIM));
+            ui.label(
+                RichText::new(col_name)
+                    .size(11.5)
+                    .color(crate::theme::text_faint()),
+            );
+            ui.label(
+                RichText::new("/")
+                    .size(11.5)
+                    .color(crate::theme::text_faint()),
+            );
+            ui.label(
+                RichText::new(tab.title.clone())
+                    .size(11.5)
+                    .color(crate::theme::text_dim()),
+            );
             ui.add_space(2.0);
             if tab.dirty() {
-                chip(ui, "UNSAVED", WARN);
+                chip(ui, "UNSAVED", crate::theme::warn());
             } else {
-                chip(ui, "SAVED", OK);
+                chip(ui, "SAVED", crate::theme::ok());
             }
         } else {
-            chip(ui, "DRAFT", TEXT_DIM);
+            chip(ui, "DRAFT", crate::theme::text_dim());
             ui.label(
                 RichText::new("Not saved to a collection")
                     .size(11.5)
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             );
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(
-                RichText::new("Ctrl+Enter send  ·  Ctrl+S save  ·  Ctrl+N new tab")
+        if !narrow_editor {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{} send  ·  {} save  ·  {} new tab",
+                        apiforge::keys::pretty_shortcut(&store.settings.shortcuts.send),
+                        apiforge::keys::pretty_shortcut(&store.settings.shortcuts.save),
+                        apiforge::keys::pretty_shortcut(&store.settings.shortcuts.new_tab)
+                    ))
                     .size(11.0)
-                    .color(TEXT_FAINT),
-            );
-        });
+                    .color(crate::theme::text_faint()),
+                );
+            });
+        }
     });
 
     ui.add_space(4.0);
@@ -206,14 +174,17 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
     ];
     let row = ui.horizontal(|ui| {
         for (label, rt, count) in tabs {
-            if tab_button(ui, label, count, tab.req_tab == rt, ACCENT).clicked() {
+            if tab_button(ui, label, count, tab.req_tab == rt, crate::theme::accent()).clicked() {
                 tab.req_tab = rt;
             }
         }
     });
     let y = row.response.rect.max.y + 2.0;
-    ui.painter()
-        .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, BORDER));
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        y,
+        Stroke::new(1.0, crate::theme::border()),
+    );
     ui.add_space(6.0);
 
     let bag = store.var_bag_for(collection_id);
@@ -223,7 +194,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
         .id_salt(("req-tab", tab.id.as_str(), tab_kind as u8))
         .auto_shrink([false, false])
         .show(ui, |ui| match tab_kind {
-            ReqTab::Params => show_params(ui, &mut tab.spec, &bag),
+            ReqTab::Params => show_params(ui, &mut tab.spec),
             ReqTab::Auth => show_auth(ui, tab, store, &bag, settings),
             ReqTab::Headers => show_headers(ui, &mut tab.spec),
             ReqTab::Body => {
@@ -236,13 +207,13 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
     out
 }
 
-fn show_params(ui: &mut Ui, spec: &mut RequestSpec, bag: &VarBag) {
+fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
     ui.label(
         RichText::new(
             "Query parameters are appended to the URL. Untick a row to keep it without sending.",
         )
         .size(12.0)
-        .color(TEXT_FAINT),
+        .color(crate::theme::text_faint()),
     );
     ui.add_space(6.0);
     kv_editor(ui, &mut spec.params, "key", "value", false);
@@ -266,35 +237,6 @@ fn show_params(ui: &mut Ui, spec: &mut RequestSpec, bag: &VarBag) {
     }
     let _ = url_before;
 
-    ui.add_space(12.0);
-    let preview = preview_url(spec, bag);
-    let card_w = ui.available_width();
-    egui::Frame::new()
-        .fill(BG_CARD)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(CornerRadius::same(9))
-        .inner_margin(Margin::symmetric(14, 9))
-        .show(ui, |ui| {
-            ui.set_width((card_w - 28.0).max(80.0));
-            section_label(ui, "REQUEST URL");
-            ui.add_space(3.0);
-            if preview.is_empty() {
-                ui.label(
-                    RichText::new("Enter a URL above to see the resolved request URL.")
-                        .size(12.0)
-                        .color(TEXT_FAINT),
-                );
-            } else {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(preview)
-                            .font(FontId::new(12.5, FontFamily::Monospace))
-                            .color(TEXT),
-                    )
-                    .wrap_mode(egui::TextWrapMode::Wrap),
-                );
-            }
-        });
     ui.add_space(8.0);
 }
 
@@ -302,7 +244,7 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
     ui.label(
         RichText::new("Auth is applied when sending. An explicit Authorization header in Headers overrides it. Scripts and variables like {{token}} work here too.")
             .size(12.0)
-            .color(TEXT_FAINT),
+            .color(crate::theme::text_faint()),
     );
     ui.add_space(8.0);
     auth_editor(ui, &mut tab.spec.auth, true, bag, settings);
@@ -325,7 +267,11 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
                 }
                 other => format!("Effective inherited auth: {}", other.type_label()),
             };
-            ui.label(RichText::new(label).size(11.5).color(TEXT_DIM));
+            ui.label(
+                RichText::new(label)
+                    .size(11.5)
+                    .color(crate::theme::text_dim()),
+            );
         }
     }
     ui.add_space(8.0);
@@ -334,7 +280,7 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
             "Collection/folder level auth and scripts: right-click a collection or folder → Edit.",
         )
         .size(11.0)
-        .color(TEXT_FAINT),
+        .color(crate::theme::text_faint()),
     );
 }
 
@@ -342,7 +288,7 @@ fn show_headers(ui: &mut Ui, spec: &mut RequestSpec) {
     ui.label(
         RichText::new("Headers sent with the request. Auth adds Authorization automatically; an explicit header here wins. Content-Type/Length/Host are managed by the client.")
             .size(12.0)
-            .color(TEXT_FAINT),
+            .color(crate::theme::text_faint()),
     );
     ui.add_space(6.0);
     kv_editor(ui, &mut spec.headers, "Header", "value", false);
@@ -423,7 +369,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             ui.label(
                 RichText::new("This request has no body. Pick a mode above.")
                     .size(12.0)
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             );
         }
         Body::Raw { lang, text } => {
@@ -435,7 +381,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
                         }
                     }
                     if !text.trim().is_empty() && !jsonfmt::is_valid_json(text) {
-                        chip(ui, "INVALID JSON", WARN);
+                        chip(ui, "INVALID JSON", crate::theme::warn());
                     }
                 });
                 ui.add_space(4.0);
@@ -448,7 +394,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
                     lang.content_type()
                 ))
                 .size(11.5)
-                .color(TEXT_FAINT),
+                .color(crate::theme::text_faint()),
             );
         }
         Body::UrlEncoded { rows } => {
@@ -457,7 +403,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             ui.label(
                 RichText::new("Sent as application/x-www-form-urlencoded.")
                     .size(11.5)
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             );
         }
         Body::FormData { rows } => {
@@ -466,7 +412,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             ui.label(
                 RichText::new("multipart/form-data. Toggle File to send a file part (value = path on disk); optional content-type per part.")
                     .size(11.5)
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             );
         }
         Body::File { path } => {
@@ -476,7 +422,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             ui.label(
                 RichText::new("Raw file bytes sent as application/octet-stream.")
                     .size(11.5)
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             );
         }
         Body::Graphql { query, variables } => {
@@ -490,7 +436,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
                 ui.label(
                     RichText::new("Fetch the schema from the endpoint and insert queries/mutations with variables.")
                         .size(11.5)
-                        .color(TEXT_FAINT),
+                        .color(crate::theme::text_faint()),
                 );
             });
             ui.add_space(8.0);
@@ -503,7 +449,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             code_editor(ui, variables, "{}", 4);
             if !variables.trim().is_empty() && !jsonfmt::is_valid_json(variables) {
                 ui.add_space(4.0);
-                chip(ui, "INVALID JSON VARIABLES", WARN);
+                chip(ui, "INVALID JSON VARIABLES", crate::theme::warn());
             }
         }
     }
@@ -514,7 +460,7 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
     ui.label(
         RichText::new("DESCRIPTION")
             .font(FontId::new(10.5, semibold_family()))
-            .color(TEXT_FAINT),
+            .color(crate::theme::text_faint()),
     );
     let w = ui.available_width();
     text_input(
@@ -529,21 +475,25 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
     let kind = tab.script_tab;
     let row = ui.horizontal(|ui| {
         for (i, label) in ["Pre-request", "Post-response (tests)"].iter().enumerate() {
-            if tab_button(ui, label, None, kind == i, ACCENT).clicked() && kind != i {
+            if tab_button(ui, label, None, kind == i, crate::theme::accent()).clicked() && kind != i
+            {
                 tab.script_tab = i;
             }
         }
     });
     let y = row.response.rect.max.y + 2.0;
-    ui.painter()
-        .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, BORDER));
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        y,
+        Stroke::new(1.0, crate::theme::border()),
+    );
     ui.add_space(8.0);
 
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("JavaScript with the Postman-style pm.* API: pm.test, pm.expect, pm.response, pm.request, pm.environment/collectionVariables/globals/variables/iterationData, pm.sendRequest, console.log.")
                 .size(11.5)
-                .color(TEXT_FAINT),
+                .color(crate::theme::text_faint()),
         );
     });
     ui.add_space(6.0);
@@ -552,7 +502,7 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
             ui,
             &mut tab.spec.scripts.pre_request,
             "// runs before the request is built\n// e.g. pm.environment.set(\"ts\", Date.now());",
-            9,
+            7,
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -570,7 +520,7 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
             ui,
             &mut tab.spec.scripts.post_response,
             "pm.test(\"Status is 200\", function () {\n  pm.response.to.have.status(200);\n});\n\npm.test(\"Body has token\", function () {\n  pm.expect(pm.response.json().token).to.be.a(\"string\");\n});",
-            9,
+            7,
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -590,6 +540,6 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
     ui.label(
         RichText::new("Test results appear in the response Tests tab after sending. Variables set with pm.environment.set / pm.collectionVariables.set / pm.globals.set are saved when the request completes.")
             .size(11.0)
-            .color(TEXT_FAINT),
+            .color(crate::theme::text_faint()),
     );
 }

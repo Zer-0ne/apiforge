@@ -868,6 +868,10 @@ pub struct Collection {
     pub variables: Vec<Kv>,
     #[serde(default)]
     pub items: Vec<Node>,
+    /// Optional OpenAPI/Swagger document (JSON or YAML) for contract validation
+    /// and spec-driven mocks.
+    #[serde(default)]
+    pub openapi_spec: String,
 }
 
 impl Collection {
@@ -880,6 +884,7 @@ impl Collection {
             scripts: Scripts::default(),
             variables: Vec::new(),
             items: Vec::new(),
+            openapi_spec: String::new(),
         }
     }
 
@@ -1295,6 +1300,134 @@ pub struct Monitor {
     pub enabled: bool,
     #[serde(default)]
     pub runs: Vec<MonitorRun>,
+    /// Optional webhook URL POSTed with a JSON summary when a run fails.
+    #[serde(default)]
+    pub webhook_url: String,
+    /// Send a desktop notification on failures.
+    #[serde(default = "default_true")]
+    pub notify_desktop: bool,
+}
+
+impl Monitor {
+    pub fn new(
+        name: &str,
+        collection_id: &str,
+        folder_id: Option<String>,
+        interval_secs: u64,
+    ) -> Self {
+        Monitor {
+            id: new_id("mon"),
+            name: name.to_string(),
+            collection_id: collection_id.to_string(),
+            folder_id,
+            interval_secs,
+            enabled: false,
+            runs: Vec::new(),
+            webhook_url: String::new(),
+            notify_desktop: true,
+        }
+    }
+}
+
+/// User-tweakable appearance (presets + custom accent/background + density).
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct ThemeSettings {
+    /// "ember" (default), "midnight", "forest", "rose", "light".
+    #[serde(default = "default_theme_preset")]
+    pub preset: String,
+    /// Custom accent colour `#RRGGBB` (empty = preset accent).
+    #[serde(default)]
+    pub accent: String,
+    /// Custom base background `#RRGGBB` (empty = preset background).
+    #[serde(default)]
+    pub background: String,
+    /// UI font scale (0.75–1.6).
+    #[serde(default = "default_one_f32")]
+    pub font_scale: f32,
+    /// Compact spacing/density.
+    #[serde(default)]
+    pub compact: bool,
+}
+
+fn default_theme_preset() -> String {
+    "ember".into()
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+impl Default for ThemeSettings {
+    fn default() -> Self {
+        ThemeSettings {
+            preset: default_theme_preset(),
+            accent: String::new(),
+            background: String::new(),
+            font_scale: 1.0,
+            compact: false,
+        }
+    }
+}
+
+/// Customisable keyboard shortcuts (egui accelerator syntax, e.g. "ctrl+shift+k").
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct ShortcutSettings {
+    #[serde(default = "sc_ctrl_enter")]
+    pub send: String,
+    #[serde(default = "sc_ctrl_s")]
+    pub save: String,
+    #[serde(default = "sc_ctrl_n")]
+    pub new_tab: String,
+    #[serde(default = "sc_ctrl_w")]
+    pub close_tab: String,
+    #[serde(default = "sc_ctrl_k")]
+    pub command_palette: String,
+    #[serde(default = "sc_ctrl_shift_f")]
+    pub global_search: String,
+    #[serde(default = "sc_ctrl_shift_p")]
+    pub pin_tab: String,
+    #[serde(default = "sc_ctrl_comma")]
+    pub settings: String,
+}
+
+fn sc_ctrl_enter() -> String {
+    "ctrl+enter".into()
+}
+fn sc_ctrl_s() -> String {
+    "ctrl+s".into()
+}
+fn sc_ctrl_n() -> String {
+    "ctrl+n".into()
+}
+fn sc_ctrl_w() -> String {
+    "ctrl+w".into()
+}
+fn sc_ctrl_k() -> String {
+    "ctrl+k".into()
+}
+fn sc_ctrl_shift_f() -> String {
+    "ctrl+shift+f".into()
+}
+fn sc_ctrl_shift_p() -> String {
+    "ctrl+shift+p".into()
+}
+fn sc_ctrl_comma() -> String {
+    "ctrl+,".into()
+}
+
+impl Default for ShortcutSettings {
+    fn default() -> Self {
+        ShortcutSettings {
+            send: sc_ctrl_enter(),
+            save: sc_ctrl_s(),
+            new_tab: sc_ctrl_n(),
+            close_tab: sc_ctrl_w(),
+            command_palette: sc_ctrl_k(),
+            global_search: sc_ctrl_shift_f(),
+            pin_tab: sc_ctrl_shift_p(),
+            settings: sc_ctrl_comma(),
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -1323,6 +1456,21 @@ pub struct Settings {
     /// Send `https://` requests over HTTP/3 (QUIC) instead of HTTP/1.1.
     #[serde(default)]
     pub http3: bool,
+    /// Force HTTP/2 (prior knowledge for http://, ALPN h2 for https://).
+    #[serde(default)]
+    pub http2_prior_knowledge: bool,
+    /// Auto-lock the secret vault after this many seconds (0 = never).
+    #[serde(default)]
+    pub vault_auto_lock_secs: u64,
+    /// Enabled plugin names (JS files under `<data dir>/plugins/`).
+    #[serde(default)]
+    pub plugins: Vec<String>,
+    /// Appearance: presets + custom accent/background/density.
+    #[serde(default)]
+    pub theme: ThemeSettings,
+    /// Customisable keyboard shortcuts.
+    #[serde(default)]
+    pub shortcuts: ShortcutSettings,
 }
 
 pub const DEFAULT_STREAM_THRESHOLD_BYTES: u64 = 10 * 1024 * 1024;
@@ -1345,6 +1493,11 @@ impl Default for Settings {
             ca_cert_path: String::new(),
             stream_threshold_bytes: DEFAULT_STREAM_THRESHOLD_BYTES,
             http3: false,
+            http2_prior_knowledge: false,
+            vault_auto_lock_secs: 0,
+            plugins: Vec::new(),
+            theme: ThemeSettings::default(),
+            shortcuts: ShortcutSettings::default(),
         }
     }
 }
@@ -1375,6 +1528,9 @@ pub struct Store {
     /// Unlocked vault secrets (never serialised to disk or exports).
     #[serde(skip)]
     pub vault: BTreeMap<String, String>,
+    /// Multi-step request flows (chaining / extraction / conditions / retries).
+    #[serde(default)]
+    pub flows: Vec<crate::flow::Flow>,
 }
 
 /// Golden contract snapshot saved for a request.
@@ -1589,6 +1745,7 @@ fn migrate_v1(old: V1Store) -> Store {
         settings: old.settings,
         goldens: BTreeMap::new(),
         vault: BTreeMap::new(),
+        flows: Vec::new(),
     };
     store.normalize();
     store
@@ -1747,6 +1904,7 @@ impl Store {
             settings: Settings::default(),
             goldens: BTreeMap::new(),
             vault: BTreeMap::new(),
+            flows: Vec::new(),
         }
     }
 
@@ -1828,6 +1986,7 @@ impl Store {
             .map(|v| (v.key.trim().to_string(), v.value.clone()))
             .collect();
         bag.vault = self.vault.clone();
+        bag.env_name = self.active_env.clone();
         bag
     }
 
@@ -2006,6 +2165,8 @@ pub struct VarBag {
     pub globals: BTreeMap<String, String>,
     /// Unlocked vault secrets, referenced as `{{vault:NAME}}` (default `vault` scope).
     pub vault: BTreeMap<String, String>,
+    /// Active environment name, used for environment-scoped vault keys (`env/NAME`).
+    pub env_name: Option<String>,
 }
 
 impl VarBag {
@@ -2035,7 +2196,21 @@ impl VarBag {
     pub fn lookup(&self, key: &str) -> Option<&str> {
         let key = key.trim();
         if let Some(name) = key.strip_prefix("vault:") {
-            return self.vault.get(name.trim()).map(|s| s.as_str());
+            let name = name.trim();
+            // Environment-scoped secrets (`<Env>/<NAME>`) win over global ones.
+            if let Some(env) = &self.env_name {
+                if let Some(v) = self.vault.get(&format!("{env}/{name}")) {
+                    return Some(v.as_str());
+                }
+                if let Some(v) = self.vault.get(&format!(
+                    "{}/{}",
+                    env.to_ascii_lowercase(),
+                    name.to_ascii_lowercase()
+                )) {
+                    return Some(v.as_str());
+                }
+            }
+            return self.vault.get(name).map(|s| s.as_str());
         }
         self.local
             .get(key)

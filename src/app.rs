@@ -89,9 +89,13 @@ pub struct Tab {
     pub req_tab: ReqTab,
     pub resp_tab: RespTab,
     pub resp_pretty: bool,
+    /// Wrap long response lines inside the pane instead of scrolling horizontally.
+    pub resp_wrap: bool,
     pub inflight: Option<Inflight>,
     pub focus_url: bool,
     pub script_tab: usize,
+    /// Pinned tabs stay open in the tab strip (close is blocked until unpinned).
+    pub pinned: bool,
 }
 
 impl Tab {
@@ -117,9 +121,11 @@ impl Tab {
             req_tab: ReqTab::Params,
             resp_tab: RespTab::Body,
             resp_pretty: true,
+            resp_wrap: true,
             inflight: None,
             focus_url: true,
             script_tab: 0,
+            pinned: false,
         }
     }
 
@@ -162,6 +168,9 @@ pub enum ImportKind {
     Environment,
     Har,
     Insomnia,
+    HttpFile,
+    Bru,
+    EnvFile,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -371,6 +380,32 @@ pub enum Modal {
         error: Option<String>,
         message: Option<String>,
     },
+    CommandPalette {
+        query: String,
+        selected: usize,
+    },
+    GlobalSearch {
+        query: String,
+        selected: usize,
+    },
+    Flows {
+        flow_json: String,
+        report: Option<String>,
+        passed: Option<bool>,
+        error: Option<String>,
+    },
+    LoadTest {
+        collection_id: Option<String>,
+        vus: usize,
+        duration_secs: u64,
+        rate: u64,
+        running: bool,
+        stop: Arc<AtomicBool>,
+        rx: Option<Receiver<(String, String, bool)>>,
+        report: Option<String>,
+        failed: Option<bool>,
+        error: Option<String>,
+    },
 }
 
 /// Settings field targeted by the built-in PEM file picker.
@@ -393,6 +428,7 @@ impl CertField {
 
 // ---- runner / mock / monitor workers --------------------------------------
 
+#[allow(clippy::large_enum_variant)]
 pub enum RunnerEvent {
     Result(RunnerResult),
     Done(Store),
@@ -438,6 +474,12 @@ pub struct MockUi {
     pub port: String,
     pub server: Option<MockServer>,
     pub error: Option<String>,
+    /// Fault injection: method/path match + forced status/delay/drop.
+    pub fault_method: String,
+    pub fault_path: String,
+    pub fault_status: String,
+    pub fault_delay_ms: String,
+    pub fault_drop: bool,
 }
 
 impl Default for MockUi {
@@ -448,6 +490,11 @@ impl Default for MockUi {
             port: "4010".into(),
             server: None,
             error: None,
+            fault_method: String::new(),
+            fault_path: String::new(),
+            fault_status: String::new(),
+            fault_delay_ms: "0".into(),
+            fault_drop: false,
         }
     }
 }
@@ -511,6 +558,13 @@ pub struct ApiForge {
     pub grpc_target: String,
     /// True while the encrypted vault is unlocked for this session.
     pub vault_unlocked: bool,
+    /// Last theme settings applied to egui (so Settings changes apply live).
+    pub applied_theme: Option<ThemeSettings>,
+    /// When the vault was unlocked (for auto-lock).
+    pub vault_unlocked_at: Option<Instant>,
+    /// Sidebar visibility and request/response split for responsive layouts.
+    pub sidebar_open: bool,
+    pub split_ratio: f32,
 }
 
 // ---------------------------------------------------------------------------
@@ -520,9 +574,10 @@ pub struct ApiForge {
 impl ApiForge {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         crate::theme::install_fonts(&cc.egui_ctx);
-        crate::theme::apply(&cc.egui_ctx);
         let path = apiforge::model::store_path();
         let store = Store::load_or_seed(&path);
+        let theme = store.settings.theme.clone();
+        crate::theme::apply_prefs(&cc.egui_ctx, &theme);
         let mut app = ApiForge {
             store,
             store_path: path,
@@ -545,6 +600,10 @@ impl ApiForge {
             ws_cfg_path: PathBuf::new(),
             grpc_target: "http://localhost:50051".into(),
             vault_unlocked: false,
+            applied_theme: Some(theme.clone()),
+            vault_unlocked_at: None,
+            sidebar_open: true,
+            split_ratio: 0.55,
         };
         crate::ws_workspaces::init(&mut app);
         app.sync_monitors();
@@ -603,8 +662,186 @@ impl ApiForge {
         self.active = self.tabs.len() - 1;
     }
 
+    pub fn toggle_pin_active(&mut self) {
+        let idx = self.active;
+        if let Some(t) = self.tabs.get_mut(idx) {
+            t.pinned = !t.pinned;
+            let msg = if t.pinned {
+                "Tab pinned"
+            } else {
+                "Tab unpinned"
+            };
+            self.toast(msg, ToastKind::Info);
+        }
+    }
+
+    /// Execute a command-palette action id.
+    pub fn run_palette_action(&mut self, id: &str, ctx: &egui::Context) {
+        self.modal = None;
+        match id {
+            "new_tab" => {
+                let mut t = Tab::blank("New request");
+                t.focus_url = true;
+                self.tabs.push(t);
+                self.active = self.tabs.len() - 1;
+            }
+            "send" => {
+                let idx = self.active;
+                self.start_send(idx, ctx);
+            }
+            "save" => {
+                let idx = self.active;
+                self.save_tab(idx);
+            }
+            "close_tab" => {
+                let idx = self.active;
+                self.close_tab(idx);
+            }
+            "pin_tab" => self.toggle_pin_active(),
+            "new_collection" => {
+                self.modal = Some(Modal::NewCollection {
+                    name: String::new(),
+                });
+            }
+            "new_environment" => {
+                self.modal = Some(Modal::NewEnvironment {
+                    name: String::new(),
+                });
+            }
+            "import" => {
+                self.modal = Some(Modal::Import {
+                    kind: ImportKind::Postman,
+                    text: String::new(),
+                    error: None,
+                });
+            }
+            "search" => {
+                self.modal = Some(Modal::GlobalSearch {
+                    query: String::new(),
+                    selected: 0,
+                });
+            }
+            "settings" => {
+                self.modal = Some(Modal::Settings);
+            }
+            "runner" => {
+                if self.runner.collection_id.is_none() {
+                    self.runner.collection_id =
+                        self.store.collections.first().map(|c| c.id.clone());
+                }
+                self.modal = Some(Modal::Runner);
+            }
+            "mock" => self.modal = Some(Modal::Mock),
+            "proxy" => self.modal = Some(Modal::Proxy),
+            "monitors" => self.modal = Some(Modal::Monitors),
+            "flows" => {
+                let initial = self
+                    .store
+                    .flows
+                    .first()
+                    .and_then(|f| serde_json::to_string_pretty(f).ok())
+                    .unwrap_or_else(default_flow_template);
+                self.modal = Some(Modal::Flows {
+                    flow_json: initial,
+                    report: None,
+                    passed: None,
+                    error: None,
+                });
+            }
+            "load" => {
+                let collection_id = self.store.collections.first().map(|c| c.id.clone());
+                self.modal = Some(Modal::LoadTest {
+                    collection_id,
+                    vus: 4,
+                    duration_secs: 10,
+                    rate: 0,
+                    running: false,
+                    stop: Arc::new(AtomicBool::new(false)),
+                    rx: None,
+                    report: None,
+                    failed: None,
+                    error: None,
+                });
+            }
+            "vault" => {
+                let unlocked = self.vault_unlocked;
+                let text = if unlocked {
+                    apiforge::vault::entries_to_text(&self.store.vault)
+                } else {
+                    String::new()
+                };
+                self.modal = Some(Modal::Vault {
+                    passphrase: String::new(),
+                    text,
+                    unlocked,
+                    error: None,
+                    message: None,
+                });
+            }
+            "code" => {
+                let idx = self.active;
+                self.open_code_modal(idx);
+            }
+            "docs" => {
+                let col = self
+                    .store
+                    .collections
+                    .first()
+                    .map(|c| (c.id.clone(), c.clone()));
+                if let Some((id, c)) = col {
+                    let text = crate::sidebar::generate_docs(&c);
+                    self.modal = Some(Modal::Docs {
+                        collection_id: Some(id),
+                        text,
+                    });
+                } else {
+                    self.toast("No collections yet", ToastKind::Info);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Jump to a global-search hit.
+    pub fn open_search_hit(&mut self, hit: &apiforge::search::SearchHit, ctx: &egui::Context) {
+        use apiforge::search::HitKind;
+        self.modal = None;
+        match hit.kind {
+            HitKind::Request => {
+                if let (Some(c), Some(r)) = (&hit.collection_id, &hit.request_id) {
+                    self.open_saved_tab(c, r);
+                }
+            }
+            HitKind::History => {
+                if let Some(spec) = &hit.spec {
+                    self.open_draft_tab(spec.clone());
+                }
+            }
+            HitKind::Collection => {
+                self.sidebar_tab = SideTab::Collections;
+                self.search = hit.title.clone();
+                self.collapsed.clear();
+            }
+            HitKind::Folder => {
+                self.sidebar_tab = SideTab::Collections;
+                self.search = hit.title.clone();
+            }
+            HitKind::Environment => {
+                self.store.active_env = Some(hit.title.clone());
+                self.touch();
+                self.toast(format!("Environment: {}", hit.title), ToastKind::Info);
+            }
+            HitKind::Tab => {}
+        }
+        let _ = ctx;
+    }
+
     fn close_tab(&mut self, idx: usize) {
         if idx >= self.tabs.len() {
+            return;
+        }
+        if self.tabs[idx].pinned {
+            self.toast("Tab is pinned. Unpin it first.", ToastKind::Info);
             return;
         }
         self.tabs.remove(idx);
@@ -1083,6 +1320,21 @@ impl ApiForge {
             let mid = self.monitor_rt[hi].id.clone();
             match ev {
                 MonitorEvent::Run(run) => {
+                    if apiforge::monitor_report::should_alert(&run) {
+                        if let Some(m) = self.store.monitors.iter().find(|m| m.id == mid) {
+                            let notify = m.notify_desktop;
+                            let _ = apiforge::monitor_report::dispatch_alert(m, &run, notify);
+                            let msg = format!(
+                                "Monitor failed: {} ({}/{} passed, {} {})",
+                                m.name,
+                                run.passed,
+                                run.total,
+                                run.errors,
+                                if run.errors == 1 { "error" } else { "errors" }
+                            );
+                            self.toast(msg, ToastKind::Err);
+                        }
+                    }
                     if let Some(m) = self.store.monitors.iter_mut().find(|m| m.id == mid) {
                         m.runs.insert(0, run);
                         m.runs.truncate(50);
@@ -1201,7 +1453,35 @@ impl ApiForge {
                 return;
             }
         };
-        match MockServer::start(&self.store, &col_id, self.mock.folder_id.as_deref(), port) {
+        let delay_ms: u64 = self.mock.fault_delay_ms.trim().parse().unwrap_or(0);
+        let status: Option<u16> = if self.mock.fault_status.trim().is_empty() {
+            None
+        } else {
+            match self.mock.fault_status.trim().parse::<u16>() {
+                Ok(s) => Some(s),
+                Err(_) => {
+                    self.mock.error = Some("Fault status must be an HTTP status number".into());
+                    return;
+                }
+            }
+        };
+        let mut faults: Vec<apiforge::mock::MockFault> = Vec::new();
+        if status.is_some() || delay_ms > 0 || self.mock.fault_drop {
+            faults.push(apiforge::mock::MockFault {
+                method: self.mock.fault_method.trim().to_string(),
+                path_contains: self.mock.fault_path.trim().to_string(),
+                status,
+                delay_ms,
+                drop_connection: self.mock.fault_drop,
+            });
+        }
+        match MockServer::start_with_faults(
+            &self.store,
+            &col_id,
+            self.mock.folder_id.as_deref(),
+            port,
+            faults,
+        ) {
             Ok(srv) => {
                 let base = srv.base_url();
                 self.mock.error = None;
@@ -1423,31 +1703,86 @@ impl eframe::App for ApiForge {
         self.poll_async(ctx);
         self.ws_poll(ctx);
 
+        // Live theme updates: re-apply when Settings.theme changes.
+        if self.applied_theme.as_ref() != Some(&self.store.settings.theme) {
+            crate::theme::apply_prefs(ctx, &self.store.settings.theme);
+            self.applied_theme = Some(self.store.settings.theme.clone());
+            ctx.request_repaint();
+        }
         if self.modal.is_none() {
-            let (send, save, new_tab, close) = ctx.input_mut(|i| {
-                let send = i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter);
-                let save = i.consume_key(egui::Modifiers::COMMAND, egui::Key::S);
-                let new_tab = i.consume_key(egui::Modifiers::COMMAND, egui::Key::N);
-                let close = i.consume_key(egui::Modifiers::COMMAND, egui::Key::W);
-                (send, save, new_tab, close)
+            let sc = self.store.settings.shortcuts.clone();
+            let mut binds: Vec<(&str, &str)> = vec![
+                (&sc.send, "send"),
+                (&sc.save, "save"),
+                (&sc.new_tab, "new_tab"),
+                (&sc.close_tab, "close_tab"),
+                (&sc.command_palette, "command_palette"),
+                (&sc.global_search, "global_search"),
+                (&sc.pin_tab, "pin_tab"),
+                (&sc.settings, "settings"),
+            ];
+            // Match the most specific shortcut first (egui ignores extra Shift).
+            binds.sort_by(|a, b| {
+                apiforge::keys::modifier_count(b.0).cmp(&apiforge::keys::modifier_count(a.0))
             });
-            if send {
-                let idx = self.active;
-                self.start_send(idx, ctx);
+            let mut fired: Vec<&str> = Vec::new();
+            for (spec, action) in binds {
+                if apiforge::keys::consume_shortcut(ctx, spec) {
+                    fired.push(action);
+                }
             }
-            if save {
-                let idx = self.active;
-                self.save_tab(idx);
+            for action in fired {
+                match action {
+                    "send" => {
+                        let idx = self.active;
+                        self.start_send(idx, ctx);
+                    }
+                    "save" => {
+                        let idx = self.active;
+                        self.save_tab(idx);
+                    }
+                    "new_tab" => {
+                        let mut t = Tab::blank("New request");
+                        t.focus_url = true;
+                        self.tabs.push(t);
+                        self.active = self.tabs.len() - 1;
+                    }
+                    "close_tab" => {
+                        let idx = self.active;
+                        self.close_tab(idx);
+                    }
+                    "pin_tab" => self.toggle_pin_active(),
+                    "command_palette" => {
+                        self.modal = Some(Modal::CommandPalette {
+                            query: String::new(),
+                            selected: 0,
+                        });
+                    }
+                    "global_search" => {
+                        self.modal = Some(Modal::GlobalSearch {
+                            query: String::new(),
+                            selected: 0,
+                        });
+                    }
+                    "settings" => {
+                        self.modal = Some(Modal::Settings);
+                    }
+                    _ => {}
+                }
             }
-            if new_tab {
-                let mut t = Tab::blank("New request");
-                t.focus_url = true;
-                self.tabs.push(t);
-                self.active = self.tabs.len() - 1;
-            }
-            if close {
-                let idx = self.active;
-                self.close_tab(idx);
+        }
+        // Vault auto-lock (Settings.vault_auto_lock_secs; 0 = never).
+        if self.vault_unlocked && self.store.settings.vault_auto_lock_secs > 0 {
+            let secs = self.store.settings.vault_auto_lock_secs;
+            let expired = self
+                .vault_unlocked_at
+                .map(|t| t.elapsed().as_secs() >= secs)
+                .unwrap_or(false);
+            if expired {
+                self.store.vault.clear();
+                self.vault_unlocked = false;
+                self.vault_unlocked_at = None;
+                self.toast("Vault auto-locked", ToastKind::Info);
             }
         }
         // Toast expiry
@@ -1468,20 +1803,24 @@ impl eframe::App for ApiForge {
 
         egui::Panel::top("topbar")
             .exact_size(54.0)
-            .frame(egui::Frame::new().fill(BG_TOPBAR).inner_margin(Margin {
-                left: 16,
-                right: 12,
-                top: 0,
-                bottom: 0,
-            }))
+            .frame(
+                egui::Frame::new()
+                    .fill(crate::theme::bg_topbar())
+                    .inner_margin(Margin {
+                        left: 16,
+                        right: 12,
+                        top: 0,
+                        bottom: 0,
+                    }),
+            )
             .show(ui, |ui| self.topbar(ui));
 
         egui::Panel::top("tabbar")
             .exact_size(38.0)
             .frame(
                 egui::Frame::new()
-                    .fill(BG_TOPBAR)
-                    .stroke(Stroke::new(1.0, BORDER))
+                    .fill(crate::theme::bg_topbar())
+                    .stroke(Stroke::new(1.0, crate::theme::border()))
                     .inner_margin(Margin {
                         left: 12,
                         right: 12,
@@ -1491,21 +1830,27 @@ impl eframe::App for ApiForge {
             )
             .show(ui, |ui| self.tab_bar(ui));
 
-        self.show_sidebar(ui);
+        if self.sidebar_open {
+            self.show_sidebar(ui);
+        }
 
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(BG).inner_margin(Margin {
-                left: 16,
-                right: 16,
-                top: 12,
-                bottom: 0,
-            }))
+            .frame(
+                egui::Frame::new()
+                    .fill(crate::theme::bg())
+                    .inner_margin(Margin {
+                        left: 16,
+                        right: 16,
+                        top: 12,
+                        bottom: 0,
+                    }),
+            )
             .show(ui, |ui| {
                 let total_h = ui.available_height();
-                let req_h = (total_h * 0.5)
-                    .clamp(260.0, 560.0)
-                    .min((total_h - 170.0).max(200.0));
                 let w = ui.available_width();
+                let min_req = 250.0_f32.min(total_h * 0.55);
+                let max_req = (total_h - 170.0).max(min_req);
+                let req_h = (total_h * self.split_ratio).clamp(min_req, max_req);
                 let idx = self.active;
                 if idx >= self.tabs.len() {
                     return;
@@ -1533,10 +1878,29 @@ impl eframe::App for ApiForge {
                         }
                     },
                 );
-                let y = ui.cursor().min.y + 4.0;
-                ui.painter()
-                    .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, BORDER));
-                ui.add_space(8.0);
+                // Draggable split handle between request editor and response.
+                let (div_rect, div_resp) =
+                    ui.allocate_exact_size(egui::vec2(w, 10.0), egui::Sense::drag());
+                let hot = div_resp.hovered() || div_resp.dragged();
+                if hot {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                }
+                let line_col = if hot {
+                    crate::theme::accent()
+                } else {
+                    crate::theme::border()
+                };
+                ui.painter().hline(
+                    div_rect.x_range(),
+                    div_rect.center().y,
+                    Stroke::new(if hot { 2.0 } else { 1.0 }, line_col),
+                );
+                if div_resp.dragged() {
+                    let delta = div_resp.drag_delta().y;
+                    if delta != 0.0 && total_h > 0.0 {
+                        self.split_ratio = ((req_h + delta) / total_h).clamp(0.25, 0.80);
+                    }
+                }
                 let rem = ui.available_height().max(120.0);
                 ui.allocate_ui_with_layout(
                     egui::vec2(w, rem),
@@ -1549,7 +1913,10 @@ impl eframe::App for ApiForge {
                                 self.store.find_request(c, r).map(|req| req.examples.len())
                             })
                             .unwrap_or(0);
-                        let outcome = show_response(ui, &mut self.tabs[idx], has_examples);
+                        let send_sc =
+                            apiforge::keys::pretty_shortcut(&self.store.settings.shortcuts.send);
+                        let outcome =
+                            show_response(ui, &mut self.tabs[idx], has_examples, &send_sc);
                         if outcome.save_example {
                             self.save_example(idx);
                         }
@@ -1589,24 +1956,33 @@ impl eframe::App for ApiForge {
 
 impl ApiForge {
     fn topbar(&mut self, ui: &mut Ui) {
+        let bar_w = ui.available_width();
+        let compact_bar = bar_w < 1120.0;
+        let narrow_bar = bar_w < 1000.0;
         ui.horizontal_centered(|ui| {
+            if sidebar_toggle(ui, self.sidebar_open) {
+                self.sidebar_open = !self.sidebar_open;
+            }
+            ui.add_space(2.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), egui::Sense::hover());
             paint_logo(ui.painter(), rect);
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new("ApiForge")
-                    .font(FontId::new(15.5, bold_family()))
-                    .color(TEXT),
-            );
+            if !narrow_bar {
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new("ApiForge")
+                        .font(FontId::new(15.5, bold_family()))
+                        .color(crate::theme::text()),
+                );
+            }
             ui.add_space(4.0);
             let ws_name = self.active_workspace_name();
             egui::ComboBox::from_id_salt("top-workspace")
                 .selected_text(
                     RichText::new(format!("◈ {}", truncate_str(&ws_name, 18)))
                         .font(FontId::new(12.0, medium_family()))
-                        .color(TEXT_DIM),
+                        .color(crate::theme::text_dim()),
                 )
-                .width(150.0)
+                .width(if compact_bar { 118.0 } else { 150.0 })
                 .show_ui(ui, |ui| {
                     let items = self.workspaces.clone();
                     for w in &items {
@@ -1670,12 +2046,12 @@ impl ApiForge {
                     RichText::new(active_label)
                         .font(FontId::new(12.5, medium_family()))
                         .color(if self.store.active_env.is_some() {
-                            ACCENT
+                            crate::theme::accent()
                         } else {
-                            TEXT_DIM
+                            crate::theme::text_dim()
                         }),
                 )
-                .width(178.0)
+                .width(if compact_bar { 128.0 } else { 178.0 })
                 .show_ui(ui, |ui| {
                     if ui
                         .selectable_label(self.store.active_env.is_none(), "No environment")
@@ -1705,8 +2081,8 @@ impl ApiForge {
 
             if let Some(srv) = &self.mock.server {
                 let base = srv.base_url();
-                if chip(ui, &format!("MOCK {base}"), OK)
-                    .on_hover_text("Local mock server running — click to manage")
+                if chip(ui, &format!("MOCK {base}"), crate::theme::ok())
+                    .on_hover_text("Local mock server running. Click to manage.")
                     .clicked()
                 {
                     self.modal = Some(Modal::Mock);
@@ -1715,168 +2091,262 @@ impl ApiForge {
 
             if let Some(h) = &self.proxy.handle {
                 let url = h.url();
-                if chip(ui, &format!("PROXY {url}"), ACCENT)
-                    .on_hover_text("Recording proxy interceptor running — click to manage")
+                if chip(ui, &format!("PROXY {url}"), crate::theme::accent())
+                    .on_hover_text("Recording proxy interceptor running. Click to manage.")
                     .clicked()
                 {
                     self.modal = Some(Modal::Proxy);
                 }
             }
 
+            ui.add_space(8.0);
+            let search_label = if compact_bar {
+                "Search".to_string()
+            } else {
+                format!(
+                    "Search…  {}",
+                    apiforge::keys::pretty_shortcut(
+                        &self.store.settings.shortcuts.global_search
+                    )
+                )
+            };
+            let search_btn = egui::Button::new(
+                RichText::new(search_label)
+                    .size(11.5)
+                    .color(crate::theme::text_faint()),
+            )
+            .fill(crate::theme::bg_input())
+            .stroke(Stroke::new(1.0, crate::theme::border()))
+            .corner_radius(CornerRadius::same(7))
+            .min_size(Vec2::new(if compact_bar { 84.0 } else { 210.0 }, 28.0));
+            if ui
+                .add(search_btn)
+                .on_hover_text(
+                    "Global search across requests, folders, collections, environments and history",
+                )
+                .clicked()
+            {
+                self.modal = Some(Modal::GlobalSearch {
+                    query: String::new(),
+                    selected: 0,
+                });
+            }
+
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ghost_button(ui, "Settings", true).clicked() {
-                    self.modal = Some(Modal::Settings);
-                }
-                if ghost_button(ui, "Vault", true)
-                    .on_hover_text(format!(
-                        "Encrypted local secret vault{} — reference secrets as {{{{vault:NAME}}}}",
-                        if self.vault_unlocked { " (unlocked)" } else { "" }
+                if secondary_button(ui, "Settings", true)
+                    .on_hover_text(apiforge::keys::pretty_shortcut(
+                        &self.store.settings.shortcuts.settings,
                     ))
                     .clicked()
                 {
-                    let unlocked = self.vault_unlocked;
-                    let text = if unlocked {
-                        apiforge::vault::entries_to_text(&self.store.vault)
-                    } else {
-                        String::new()
-                    };
-                    self.modal = Some(Modal::Vault {
-                        passphrase: String::new(),
-                        text,
-                        unlocked,
-                        error: None,
-                        message: None,
-                    });
+                    self.modal = Some(Modal::Settings);
                 }
-                if ghost_button(ui, "Proxy", true)
-                    .on_hover_text("Local recording HTTP proxy interceptor")
-                    .clicked()
-                {
-                    self.modal = Some(Modal::Proxy);
-                }
-                if ghost_button(ui, "Socket.IO", true).clicked() {
-                    self.modal = Some(Modal::SocketIo {
-                        url: "http://localhost:3000".into(),
-                        namespace: "/".into(),
-                        polling: false,
-                        event: "message".into(),
-                        data: String::new(),
-                        client: None,
-                        connected: false,
-                        log: Vec::new(),
-                        error: None,
-                    });
-                }
-                if ghost_button(ui, "MQTT", true).clicked() {
-                    let id = format!("apiforge-{}", now_millis() % 100000);
-                    self.modal = Some(Modal::Mqtt {
-                        host: "test.mosquitto.org".into(),
-                        port: "1883".into(),
-                        tls: false,
-                        ws: false,
-                        qos1: false,
-                        qos2: false,
-                        client_id: id,
-                        sub_topic: String::new(),
-                        pub_topic: String::new(),
-                        pub_payload: String::new(),
-                        username: String::new(),
-                        password: String::new(),
-                        will_topic: String::new(),
-                        will_payload: String::new(),
-                        retain: false,
-                        client: None,
-                        connected: false,
-                        log: Vec::new(),
-                        error: None,
-                    });
-                }
-                if ghost_button(ui, "gRPC", true).clicked() {
-                    let target = self.grpc_target.clone();
-                    self.modal = Some(Modal::Grpc {
-                        target,
-                        schema: None,
-                        error: None,
-                        selected: 0,
-                        request_json: "{}".into(),
-                        metadata: String::new(),
-                        proto_source: String::new(),
-                        proto_includes: String::new(),
-                        reply: None,
-                        call_error: None,
-                    });
-                }
-                if ghost_button(ui, "Sub", true)
-                    .on_hover_text("GraphQL subscriptions over WebSocket (graphql-transport-ws)")
-                    .clicked()
-                {
-                    let endpoint = self
-                        .tabs
-                        .get(self.active)
-                        .map(|t| {
-                            let col = t.linked.as_ref().map(|(c, _)| c.clone());
-                            self.store.var_bag_for(col.as_deref()).resolve(&t.spec.url)
-                        })
-                        .unwrap_or_default();
-                    self.modal = Some(Modal::GqlSub {
-                        url: endpoint,
-                        query: String::new(),
-                        variables: "{}".into(),
-                        client: None,
-                        status: "Not connected".into(),
-                        failed: false,
-                        log: Vec::new(),
-                    });
-                }
-                if ghost_button(ui, "SOAP", true)
-                    .on_hover_text("SOAP 1.1/1.2: load WSDL, pick operation, build envelope, send")
-                    .clicked()
-                {
-                    let endpoint = self
-                        .tabs
-                        .get(self.active)
-                        .map(|t| t.spec.url.clone())
-                        .unwrap_or_default();
-                    self.modal = Some(Modal::Soap {
-                        url: endpoint,
-                        service: None,
-                        error: None,
-                        selected: 0,
-                        params: String::new(),
-                        envelope: None,
-                        response: None,
-                        call_error: None,
-                        wss_enabled: false,
-                        wss_username: String::new(),
-                        wss_password: String::new(),
-                        wss_digest: false,
-                        mtom_b64: String::new(),
-                        mtom_ct: String::new(),
-                        saved_note: None,
-                    });
-                }
-                if ghost_button(ui, "WebSocket", true).clicked() {
-                    self.modal = Some(Modal::WebSocket);
-                }
-                if ghost_button(ui, "Monitors", true).clicked() {
-                    self.modal = Some(Modal::Monitors);
-                }
-                if ghost_button(ui, "Runner", true).clicked() {
-                    if self.runner.collection_id.is_none() {
-                        self.runner.collection_id =
-                            self.store.collections.first().map(|c| c.id.clone());
-                    }
-                    self.modal = Some(Modal::Runner);
-                }
-                if ghost_button(ui, "Import", true).clicked() {
+                ui.menu_button("Tools", |ui| {
+                        let menu_h = (ui.ctx().content_rect().height() - 90.0).max(180.0);
+                        ScrollArea::vertical()
+                            .id_salt("tools-menu-scroll")
+                            .max_height(menu_h)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                        ui.set_min_width(230.0);
+                        menu_section(ui, "TESTING");
+                        if ui.button("Mock server").clicked() {
+                            self.modal = Some(Modal::Mock);
+                            ui.close();
+                        }
+                        if ui.button("Proxy capture").clicked() {
+                            self.modal = Some(Modal::Proxy);
+                            ui.close();
+                        }
+                        if ui.button("Collection runner").clicked() {
+                            if self.runner.collection_id.is_none() {
+                                self.runner.collection_id =
+                                    self.store.collections.first().map(|c| c.id.clone());
+                            }
+                            self.modal = Some(Modal::Runner);
+                            ui.close();
+                        }
+                        if ui.button("Monitors").clicked() {
+                            self.modal = Some(Modal::Monitors);
+                            ui.close();
+                        }
+                        if ui.button("Flows").clicked() {
+                            let initial = self
+                                .store
+                                .flows
+                                .first()
+                                .and_then(|f| serde_json::to_string_pretty(f).ok())
+                                .unwrap_or_else(default_flow_template);
+                            self.modal = Some(Modal::Flows {
+                                flow_json: initial,
+                                report: None,
+                                passed: None,
+                                error: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Load test").clicked() {
+                            let collection_id =
+                                self.store.collections.first().map(|c| c.id.clone());
+                            self.modal = Some(Modal::LoadTest {
+                                collection_id,
+                                vus: 4,
+                                duration_secs: 10,
+                                rate: 0,
+                                running: false,
+                                stop: Arc::new(AtomicBool::new(false)),
+                                rx: None,
+                                report: None,
+                                failed: None,
+                                error: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Secret vault").clicked() {
+                            let unlocked = self.vault_unlocked;
+                            let text = if unlocked {
+                                apiforge::vault::entries_to_text(&self.store.vault)
+                            } else {
+                                String::new()
+                            };
+                            self.modal = Some(Modal::Vault {
+                                passphrase: String::new(),
+                                text,
+                                unlocked,
+                                error: None,
+                                message: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Cookies").clicked() {
+                            self.modal = Some(Modal::Cookies);
+                            ui.close();
+                        }
+                        if ui.button("Import…").clicked() {
+                            self.modal = Some(Modal::Import {
+                                kind: ImportKind::Postman,
+                                text: String::new(),
+                                error: None,
+                            });
+                            ui.close();
+                        }
+                        ui.separator();
+                        menu_section(ui, "PROTOCOLS");
+                        if ui.button("WebSocket").clicked() {
+                            self.modal = Some(Modal::WebSocket);
+                            ui.close();
+                        }
+                        if ui.button("GraphQL subscription").clicked() {
+                            let endpoint = self
+                                .tabs
+                                .get(self.active)
+                                .map(|t| {
+                                    let col = t.linked.as_ref().map(|(c, _)| c.clone());
+                                    self.store
+                                        .var_bag_for(col.as_deref())
+                                        .resolve(&t.spec.url)
+                                })
+                                .unwrap_or_default();
+                            self.modal = Some(Modal::GqlSub {
+                                url: endpoint,
+                                query: String::new(),
+                                variables: "{}".into(),
+                                client: None,
+                                status: "Not connected".into(),
+                                failed: false,
+                                log: Vec::new(),
+                            });
+                            ui.close();
+                        }
+                        if ui.button("gRPC").clicked() {
+                            let target = self.grpc_target.clone();
+                            self.modal = Some(Modal::Grpc {
+                                target,
+                                schema: None,
+                                error: None,
+                                selected: 0,
+                                request_json: "{}".into(),
+                                metadata: String::new(),
+                                proto_source: String::new(),
+                                proto_includes: String::new(),
+                                reply: None,
+                                call_error: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("SOAP / WSDL").clicked() {
+                            let endpoint = self
+                                .tabs
+                                .get(self.active)
+                                .map(|t| t.spec.url.clone())
+                                .unwrap_or_default();
+                            self.modal = Some(Modal::Soap {
+                                url: endpoint,
+                                service: None,
+                                error: None,
+                                selected: 0,
+                                params: String::new(),
+                                envelope: None,
+                                response: None,
+                                call_error: None,
+                                wss_enabled: false,
+                                wss_username: String::new(),
+                                wss_password: String::new(),
+                                wss_digest: false,
+                                mtom_b64: String::new(),
+                                mtom_ct: String::new(),
+                                saved_note: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("MQTT").clicked() {
+                            let id = format!("apiforge-{}", now_millis() % 100000);
+                            self.modal = Some(Modal::Mqtt {
+                                host: "test.mosquitto.org".into(),
+                                port: "1883".into(),
+                                tls: false,
+                                ws: false,
+                                qos1: false,
+                                qos2: false,
+                                client_id: id,
+                                sub_topic: String::new(),
+                                pub_topic: String::new(),
+                                pub_payload: String::new(),
+                                username: String::new(),
+                                password: String::new(),
+                                will_topic: String::new(),
+                                will_payload: String::new(),
+                                retain: false,
+                                client: None,
+                                connected: false,
+                                log: Vec::new(),
+                                error: None,
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Socket.IO").clicked() {
+                            self.modal = Some(Modal::SocketIo {
+                                url: "http://localhost:3000".into(),
+                                namespace: "/".into(),
+                                polling: false,
+                                event: "message".into(),
+                                data: String::new(),
+                                client: None,
+                                connected: false,
+                                log: Vec::new(),
+                                error: None,
+                            });
+                            ui.close();
+                        }
+                            });
+                    },
+                );
+                if secondary_button(ui, "Import", true).clicked() {
                     self.modal = Some(Modal::Import {
                         kind: ImportKind::Postman,
                         text: String::new(),
                         error: None,
                     });
-                }
-                if ghost_button(ui, "Cookies", true).clicked() {
-                    self.modal = Some(Modal::Cookies);
                 }
             });
         });
@@ -1893,7 +2363,7 @@ impl ApiForge {
                 ui.horizontal_centered(|ui| {
                     for i in 0..self.tabs.len() {
                         let active = i == self.active;
-                        let (title, method, dirty) = {
+                        let (title, method, dirty, pinned) = {
                             let t = &self.tabs[i];
                             (
                                 {
@@ -1906,30 +2376,39 @@ impl ApiForge {
                                 },
                                 t.spec.method,
                                 t.dirty() || (t.linked.is_none() && !t.spec.url.trim().is_empty()),
+                                t.pinned,
                             )
                         };
                         let resp = ui.add(
                             egui::Button::new(
-                                RichText::new(format!("{}  {}", method.as_str(), title))
-                                    .font(FontId::new(
-                                        11.5,
-                                        if active {
-                                            semibold_family()
-                                        } else {
-                                            medium_family()
-                                        },
-                                    ))
-                                    .color(if active { TEXT } else { TEXT_DIM }),
+                                RichText::new(if pinned {
+                                    format!("PIN · {}  {}", method.as_str(), title)
+                                } else {
+                                    format!("{}  {}", method.as_str(), title)
+                                })
+                                .font(FontId::new(
+                                    11.5,
+                                    if active {
+                                        semibold_family()
+                                    } else {
+                                        medium_family()
+                                    },
+                                ))
+                                .color(if active {
+                                    crate::theme::text()
+                                } else {
+                                    crate::theme::text_dim()
+                                }),
                             )
                             .fill(if active {
-                                BG_CARD
+                                crate::theme::bg_card()
                             } else {
                                 Color32::TRANSPARENT
                             })
                             .stroke(Stroke::new(
                                 1.0,
                                 if active {
-                                    BORDER_STRONG
+                                    crate::theme::border_strong()
                                 } else {
                                     Color32::TRANSPARENT
                                 },
@@ -1945,16 +2424,31 @@ impl ApiForge {
                                 close = Some(i);
                                 ui.close();
                             }
+                            let label = if self.tabs[i].pinned {
+                                "Unpin tab"
+                            } else {
+                                "Pin tab"
+                            };
+                            if ui.button(label).clicked() {
+                                if let Some(t) = self.tabs.get_mut(i) {
+                                    t.pinned = !t.pinned;
+                                }
+                                ui.close();
+                            }
                         });
                         if dirty {
-                            ui.label(RichText::new("●").size(8.0).color(ACCENT))
+                            ui.label(RichText::new("●").size(8.0).color(crate::theme::accent()))
                                 .on_hover_text("Unsaved changes");
                         }
                         if ui
                             .add(
-                                egui::Button::new(RichText::new("×").size(14.0).color(TEXT_FAINT))
-                                    .frame(false)
-                                    .min_size(Vec2::new(16.0, 22.0)),
+                                egui::Button::new(
+                                    RichText::new("×")
+                                        .size(14.0)
+                                        .color(crate::theme::text_faint()),
+                                )
+                                .frame(false)
+                                .min_size(Vec2::new(16.0, 22.0)),
                             )
                             .on_hover_text("Close tab (Ctrl+W)")
                             .clicked()
@@ -1963,8 +2457,11 @@ impl ApiForge {
                         }
                         let (sep, _) =
                             ui.allocate_exact_size(Vec2::new(1.0, 16.0), egui::Sense::hover());
-                        ui.painter()
-                            .vline(sep.center().x, sep.y_range(), Stroke::new(1.0, BORDER));
+                        ui.painter().vline(
+                            sep.center().x,
+                            sep.y_range(),
+                            Stroke::new(1.0, crate::theme::border()),
+                        );
                     }
                     if ghost_button(ui, "+ New", true)
                         .on_hover_text("New tab (Ctrl+N)")
@@ -2204,7 +2701,7 @@ impl ApiForge {
         };
         if resp.body_file.is_some() {
             self.toast(
-                "Golden: response was streamed to disk — full body is required",
+                "Golden not saved: the response was streamed to disk and needs the full body",
                 ToastKind::Err,
             );
             return;
@@ -2235,7 +2732,7 @@ impl ApiForge {
         let key = Self::golden_key_for_tab(tab);
         let Some(golden) = self.store.goldens.get(&key).cloned() else {
             self.toast(
-                "No golden saved for this request yet — click Save golden first",
+                "No golden saved for this request yet. Use Save golden first.",
                 ToastKind::Err,
             );
             return;
@@ -2249,7 +2746,7 @@ impl ApiForge {
         } else {
             resp.body_text()
         };
-        let title = format!("Golden diff — {}", tab.spec.display_name());
+        let title = format!("Golden diff: {}", tab.spec.display_name());
         let diff = apiforge::golden::compare(&golden, resp.status, &body);
         let text = diff.to_text();
         let matched = diff.is_match();
@@ -2299,10 +2796,10 @@ impl ApiForge {
             255
         };
         let color = match t.kind {
-            ToastKind::Ok => OK,
-            ToastKind::Info => INFO,
-            ToastKind::Warn => WARN,
-            ToastKind::Err => ERR,
+            ToastKind::Ok => crate::theme::ok(),
+            ToastKind::Info => crate::theme::info(),
+            ToastKind::Warn => crate::theme::warn(),
+            ToastKind::Err => crate::theme::err(),
         };
         let text = t.text.clone();
         egui::Area::new(egui::Id::unique("af-toast"))
@@ -2310,7 +2807,7 @@ impl ApiForge {
             .anchor(Align2::RIGHT_BOTTOM, Vec2::new(-16.0, -14.0))
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(BG_CARD)
+                    .fill(crate::theme::bg_card())
                     .stroke(Stroke::new(1.0, tint(color, alpha)))
                     .corner_radius(CornerRadius::same(9))
                     .inner_margin(Margin::symmetric(14, 9))
@@ -2323,7 +2820,11 @@ impl ApiForge {
                                 tint(color, alpha),
                             );
                             ui.add_space(12.0);
-                            ui.label(RichText::new(text).size(12.5).color(tint(TEXT, alpha)));
+                            ui.label(
+                                RichText::new(text)
+                                    .size(12.5)
+                                    .color(tint(crate::theme::text(), alpha)),
+                            );
                         });
                     });
             });
@@ -2375,4 +2876,67 @@ pub(crate) fn folder_options(store: &Store, col_id: &str) -> Vec<(Option<String>
         walk(&col.items, 1, &mut out);
     }
     out
+}
+
+fn default_flow_template() -> String {
+    r#"{
+  "name": "New flow",
+  "description": "Chain requests and extract variables for later steps",
+  "variables": {
+    "base_url": "https://httpbin.org"
+  },
+  "steps": [
+    {
+      "name": "Get token",
+      "method": "GET",
+      "url": "{{base_url}}/json",
+      "extract": [
+        {"var": "sample", "source": "json", "path": "$.slideshow.title"}
+      ],
+      "expect_status": 200
+    },
+    {
+      "name": "Use extracted value",
+      "method": "GET",
+      "url": "{{base_url}}/get?title={{sample}}",
+      "expect_status": 200,
+      "retries": 1,
+      "retry_delay_ms": 200
+    }
+  ]
+}"#
+    .to_string()
+}
+
+fn menu_section(ui: &mut Ui, label: &str) {
+    ui.add_space(2.0);
+    ui.label(
+        RichText::new(label)
+            .size(10.0)
+            .color(crate::theme::text_faint()),
+    );
+}
+
+fn sidebar_toggle(ui: &mut Ui, open: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(28.0, 28.0), egui::Sense::click());
+    if resp.hovered() {
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());
+    }
+    let c = rect.center();
+    let col = if open {
+        crate::theme::text()
+    } else {
+        crate::theme::text_dim()
+    };
+    for dy in [-5.0_f32, 0.0, 5.0] {
+        ui.painter().line_segment(
+            [
+                egui::pos2(c.x - 6.0, c.y + dy),
+                egui::pos2(c.x + 6.0, c.y + dy),
+            ],
+            Stroke::new(1.5, col),
+        );
+    }
+    resp.on_hover_text("Toggle sidebar").clicked()
 }

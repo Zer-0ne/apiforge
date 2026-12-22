@@ -5,6 +5,40 @@ All notable changes to ApiForge are documented here. Format loosely follows
 
 ## [0.1.0] — Unreleased / initial open-source release
 
+### Fixed (UI pass) — responsive layout, modals, wrapping
+- Settings tabs no longer expand past the window (vertical layout inside the tab scroll area, pane width follows available width; small-window scaling).
+- Bounded multiline code editors; Collection runner buttons stay visible; Load test, Mock fault grid, Cookies and Flows modal spacing cleaned up.
+- Response pane: tabs and chips on one row, actions on their own row, optional Wrap toggle for long JSON lines, narrower header chips under 760 px.
+- Narrow sidebar variable editor stacks key and value; blank rows start unchecked and auto-enable on typing. Sidebar defaults narrower under 980 px; Tools menu scrolls on short screens.
+
+### Added (post-0.1.0 batch 10) — local power tools + editor customisation
+- Request flows (`src/flow.rs`): multi-step chains, JSONPath/header/body/status extraction into
+  `{{vars}}`, `run_if` conditions, `expect_status`, retries + delays, stop-on-failure; Flows modal
+  (run + save to workspace) and CLI `apiforge flow <name|file.json> [--json]`.
+- Load testing (`src/load.rs`): workers/VUs, duration, optional rate cap; throughput, latency
+  percentiles + histogram + errors; Load modal and CLI `apiforge load <collection> [--vus N]
+  [--duration S] [--rate N] [--json]`.
+- OpenAPI/Swagger contract validation (`src/contract.rs`): status + JSON-schema subset validation
+  ($ref, allOf/oneOf/anyOf, nullable, required, enum, additionalProperties), spec-driven mock data.
+- Security toolkit (`src/security.rs`): JWT decode/forge/verify + warnings, header security audit,
+  secret scanner + redactor, TLS certificate/expiry probe (DER/X.509 parsing, SANs).
+- Monitors: uptime/latency analytics (`src/monitor_report.rs`) with SLO summary, plus failure
+  webhook POST + desktop notification; webhook/notify per-monitor in the Monitors modal.
+- Mock server: spec-operation routes from `Collection.openapi_spec` and fault injection
+  (method/path match, forced status, delay, dropped connections) with UI controls.
+- Plugins (`src/plugins.rs`): JS files in `<data dir>/plugins/` with `@name/@stage/@description`,
+  enabled per Settings, appended to pre-request/post-response script pipelines.
+- `pm.crypto` script API: sha256, md5, hmacSha256, hmacSha1, base64Encode/base64Decode.
+- Imports: `.http`/`.rest` documents, Bruno `.bru` requests, `.env` files; `.http` export.
+- Git-friendly workspace directory export/import (`src/gitstore.rs`): readable per-request files.
+- Editor power: customisable keyboard shortcuts (`Settings.shortcuts`, parsed by `src/keys.rs`),
+  command palette (`Ctrl+K`), global search across requests/folders/collections/environments/history
+  (`Ctrl+Shift+F`), pinned tabs; plus dynamic themes in Settings (presets ember/midnight/forest/rose/
+  light, custom accent/background hex, font scale, compact density) applied live.
+- Settings dialog rebuilt as a two-column tabbed dialog (General, Appearance, Shortcuts, Plugins, Vault & security) with a scrollable content pane and working footer (Done, Reset to defaults), fixing the vertical overflow. Tools menu button text brightened; rendering now presents immediately without a 60 Hz GLX vsync cap on X11 (`glow_options.vsync = false`).
+- UI polish: Postman-like topbar (brand, workspace, environment, search pill, Import/Tools/Settings), Tools menu groups testing and protocol tools, dark-ink Send button for contrast, centered response empty state with shortcut hint, removed redundant REQUEST URL card, copy pass removing em dashes and internal jargon. Audit notes in `docs/ui-ux-redesign/`.
+- Tests: 209 lib unit + 10 bin unit + 19 integration (238 passed, 1 ignored live Nostr).
+
 ### Added (post-0.1.0 batch 9) — differentiators no competitor ships locally
 - Golden response snapshots / contract diffs (`src/golden.rs`): save a golden per request and
   diff every later response — JSON structural diff with paths (`$.user.name: "old" → "new"`),

@@ -83,7 +83,36 @@ SHA-256 of the canonical query string, PKCS#8 PEM private key).
 - Collection runner (iterations, data rows/CSV, delay, per-request test results) with **CSV / JSON
   report export** (Copy CSV report / Copy JSON report in the results bar) and local mock server
   (method + path matching, status/headers/body, examples).
-- Monitors for scheduled collection runs (local timers).
+- Monitors for scheduled collection runs (local timers) with **uptime/latency analytics** (uptime %,
+  avg/p95 latency, failing streak, SLO summary) and **failure alerts**: optional JSON webhook POST
+  plus a desktop notification on every failing run.
+- Local mock server now serves **spec-driven mock data** from a collection's OpenAPI/Swagger
+  document (`collections[].openapi_spec`) and supports **fault injection**: method/path matching,
+  forced status codes, artificial latency, and dropped connections.
+- **Request flows** (`src/flow.rs`): multi-step request chains from local JSON — JSONPath/header/
+  body/status extraction into `{{vars}}`, per-step conditions (`run_if`), `expect_status`,
+  retries with delay, and stop-on-failure; run from the Flows modal or CLI.
+- **Local load testing** (`src/load.rs`): virtual users, duration and optional rate cap; reports
+  throughput, min/avg/p50/p90/p95/p99/max latency, histogram buckets and errors; CLI + modal.
+- **OpenAPI contract validation** (`src/contract.rs`): paste or store an OpenAPI 3 / Swagger 2
+  document and validate a response's status + JSON body against the operation schema
+  (types, required, enum, additionalProperties, nullable, $refs, allOf/oneOf/anyOf, YAML or JSON).
+- **Security toolkit** (`src/security.rs`): JWT inspect/forge/verify (HS256 + alg=none testing,
+  expiry/claim warnings), response-header audit (HSTS/CSP/nosniff/frame/referrer/permissions, CORS,
+  cookies, server disclosure), secret-leak scanner + redactor (bearer tokens, JWTs, private keys,
+  provider keys, URL credentials), and live TLS certificate inspection (CN, SAN, expiry, protocol).
+- **Plugins** (`src/plugins.rs`): drop JS files into `<data dir>/plugins/` with `// @name:`,
+  `// @stage: request|response`, `// @description:` headers and enable them in Settings; enabled
+  scripts run in the request/response script pipeline.
+- **`pm.crypto`** script helpers: `sha256`, `md5`, `hmacSha256`, `hmacSha1`, `base64Encode`,
+  `base64Decode` (plus existing native auth helpers).
+- **Editor power**: command palette (`Ctrl+K`), global search (`Ctrl+Shift+F`) across requests,
+  folders, collections, environments and history, pinned tabs, plus **customisable keyboard
+  shortcuts** and **dynamic themes** (ember/midnight/forest/rose/light presets, custom accent and
+  background hex, font scale 0.75–1.6, compact density) — all editable in Settings and applied live.
+- **Git-friendly workspace directory storage** (`src/gitstore.rs`): export/import a workspace as
+  readable per-request JSON files (`workspace.json`, `collections/*/requests/*.json`,
+  `environments/`, `flows.json`, `goldens.json`) suitable for committing to git.
 - Code snippets: curl, JavaScript, Python, Go, Rust, PHP, Java, C#, Ruby, Swift, Kotlin.
 
 ### Protocols beyond HTTP
@@ -105,7 +134,8 @@ SHA-256 of the canonical query string, PKCS#8 PEM private key).
 ### Imports / exports
 - Import: Postman Collection v2.1, Swagger 2.0, OpenAPI 3 (JSON/YAML), HAR 1.2, cURL, Postman
   environments, **Insomnia** exports (JSON v3/v4 and YAML v5: folders, requests, headers, params,
-  bodies, auth, sub-environments).
+  bodies, auth, sub-environments), **`.http`/`.rest`** documents (VS Code REST Client / JetBrains),
+  **Bruno `.bru`** requests, and **`.env`** files (parsed/exported via `src/envfile.rs`).
 - Export: Postman Collection v2.1, Swagger 2.0 (export-modal toggle), **OpenAPI 3.0.3** (JSON:
   paths, parameters, request bodies, example responses), Markdown docs.
 - **Postman Collection v1 JSON** importer (legacy flat `requests`/`folders` arrays with `order`).
@@ -190,6 +220,8 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 cargo test --test nostr_live -- --ignored --nocapture   # live public-relay publish/fetch
 ./target/release/apiforge run "My Collection" --report json   # headless CLI runner
+./target/release/apiforge flow <flow-name-or-file.json> --json  # multi-step flows
+./target/release/apiforge load "My Collection" --vus 8 --duration 5 --json  # load test
 ./target/release/apiforge --help                       # CLI help
 scripts/gui-smoke.sh target/release/apiforge             # headless GUI smoke (Xvfb window + liveness)
 scripts/measure-desktop.sh target/release/apiforge       # startup-to-window + idle RSS
@@ -209,7 +241,9 @@ in GitHub Actions uploads the same evidence, including on assertion failures.
 
 Layout: `src/*.rs` — `http`, `http3`, `auth`, `files`, `golden`, `vault`, `cli`, `scripts`, `pipeline`, `runner`, `mock`, `codegen`,
 `import_export`, `grpc`, `graphql`, `gqlws`, `soap`, `sse`, `mqtt`, `socketio`, `ws_workspaces`,
-`nostr`, UI in `app`, `modals`, `request`, `response`, `sidebar`, `widgets`, `theme`, `jsonfmt`.
+`nostr`, `flow`, `load`, `contract`, `security`, `plugins`, `envfile`, `httpfile`, `gitstore`,
+`monitor_report`, `search`, `keys`, UI in `app`, `modals`, `request`, `response`, `sidebar`,
+`widgets`, `theme`, `jsonfmt`.
 `docs/` holds design notes; `tests/` holds integration tests. Contributions welcome — see
 `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`. Security reports: `SECURITY.md`.
 

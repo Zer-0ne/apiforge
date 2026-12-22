@@ -170,11 +170,17 @@ pub struct ResponseOutcome {
     pub toast: Option<String>,
 }
 
-pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> ResponseOutcome {
+pub fn show_response(
+    ui: &mut Ui,
+    tab: &mut Tab,
+    has_examples: usize,
+    send_shortcut: &str,
+) -> ResponseOutcome {
     let mut out = ResponseOutcome::default();
     let mut copy_body = false;
     let mut copy_headers = false;
     let mut toggle_pretty = false;
+    let mut toggle_wrap = false;
     let mut set_tab: Option<RespTab> = None;
     let ctx = ui.ctx().clone();
     let spilled = tab
@@ -183,24 +189,80 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
         .map(|r| r.body_file.is_some())
         .unwrap_or(false);
 
+    let header_w = ui.available_width();
+    let compact_header = header_w < 760.0;
     ui.horizontal(|ui| {
-        section_label(ui, "RESPONSE");
-        if let Some(resp) = &tab.response {
+        if !compact_header {
+            section_label(ui, "RESPONSE");
             ui.add_space(4.0);
-            status_pill(ui, resp.status, &resp.status_text);
-            chip(ui, &format!("{} ms", resp.duration_ms), TEXT_DIM);
-            chip(ui, &apiforge::http::human_size(resp.size), TEXT_DIM);
-            if let Some(ct) = &resp.content_type {
-                let short = shorten(ct, 30);
-                chip(ui, &short, INFO).on_hover_text(ct.clone());
-            }
-            if let Some(d) = &tab.golden_diff {
-                let color = if d.is_match() { OK } else { ERR };
-                chip(ui, &d.summary(), color).on_hover_text("Diff vs saved golden snapshot");
+        }
+        if tab.response.is_some() {
+            let tests_badge = if tab.tests.is_empty() {
+                None
+            } else {
+                Some(tab.tests.len())
+            };
+            for (rt, label, count) in [
+                (RespTab::Body, "Body", None),
+                (RespTab::Tests, "Tests", tests_badge),
+                (RespTab::Headers, "Headers", None),
+                (RespTab::Raw, "Raw", None),
+            ] {
+                if tab_button(ui, label, count, tab.resp_tab == rt, crate::theme::accent())
+                    .clicked()
+                {
+                    set_tab = Some(rt);
+                }
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if tab.response.is_some() {
+            if let Some(resp) = &tab.response {
+                if let Some(d) = &tab.golden_diff {
+                    let color = if d.is_match() {
+                        crate::theme::ok()
+                    } else {
+                        crate::theme::err()
+                    };
+                    chip(ui, &d.summary(), color).on_hover_text("Diff vs saved golden snapshot");
+                }
+                chip(
+                    ui,
+                    &apiforge::http::human_size(resp.size),
+                    crate::theme::text_dim(),
+                );
+                chip(
+                    ui,
+                    &format!("{} ms", resp.duration_ms),
+                    crate::theme::text_dim(),
+                );
+                status_pill(ui, resp.status, &resp.status_text);
+                if !compact_header {
+                    if let Some(ct) = &resp.content_type {
+                        let short = shorten(ct, 28);
+                        chip(ui, &short, crate::theme::info()).on_hover_text(ct.clone());
+                    }
+                }
+            }
+        });
+    });
+
+    if tab.response.is_some() {
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            if tab.resp_tab == RespTab::Body
+                && !spilled
+                && tab.response.as_ref().map(|r| r.is_json()).unwrap_or(false)
+                && toggle_chip(ui, "Pretty", tab.resp_pretty).clicked()
+            {
+                toggle_pretty = true;
+            }
+            if tab.resp_tab == RespTab::Body
+                && !spilled
+                && toggle_chip(ui, "Wrap", tab.resp_wrap).clicked()
+            {
+                toggle_wrap = true;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !spilled && ghost_button(ui, "Copy", true).clicked() {
                     copy_body = true;
                 }
@@ -232,46 +294,18 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
                 {
                     copy_headers = true;
                 }
-                if tab.resp_tab == RespTab::Body
-                    && !spilled
-                    && tab.response.as_ref().map(|r| r.is_json()).unwrap_or(false)
-                    && toggle_chip(ui, "Pretty", tab.resp_pretty).clicked()
-                {
-                    toggle_pretty = true;
-                }
-                ui.add_space(2.0);
-                let (sep_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(1.0, 18.0), egui::Sense::hover());
-                ui.painter().vline(
-                    sep_rect.center().x,
-                    sep_rect.y_range(),
-                    Stroke::new(1.0, BORDER_STRONG),
-                );
-                ui.add_space(4.0);
-                let tests_badge = if tab.tests.is_empty() {
-                    None
-                } else {
-                    Some(tab.tests.len())
-                };
-                for (rt, label, count) in [
-                    (RespTab::Raw, "Raw", None),
-                    (RespTab::Headers, "Headers", None),
-                    (RespTab::Tests, "Tests", tests_badge),
-                    (RespTab::Body, "Body", None),
-                ] {
-                    if tab_button(ui, label, count, tab.resp_tab == rt, ACCENT).clicked() {
-                        set_tab = Some(rt);
-                    }
-                }
-            }
+            });
         });
-    });
+    }
 
     if let Some(t) = set_tab {
         tab.resp_tab = t;
     }
     if toggle_pretty {
         tab.resp_pretty = !tab.resp_pretty;
+    }
+    if toggle_wrap {
+        tab.resp_wrap = !tab.resp_wrap;
     }
     if copy_body {
         if let Some(resp) = &tab.response {
@@ -291,8 +325,11 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
     }
 
     let y = ui.cursor().min.y + 4.0;
-    ui.painter()
-        .hline(ui.max_rect().x_range(), y, Stroke::new(1.0, BORDER));
+    ui.painter().hline(
+        ui.max_rect().x_range(),
+        y,
+        Stroke::new(1.0, crate::theme::border()),
+    );
     ui.add_space(10.0);
 
     if tab.inflight.is_some() {
@@ -303,17 +340,21 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
             .unwrap_or(0.0);
         ui.add_space((ui.available_height() * 0.30).clamp(20.0, 220.0));
         ui.vertical_centered(|ui| {
-            ui.add(egui::Spinner::new().size(26.0).color(ACCENT));
+            ui.add(
+                egui::Spinner::new()
+                    .size(26.0)
+                    .color(crate::theme::accent()),
+            );
             ui.add_space(10.0);
             ui.label(
                 RichText::new("Sending request…")
                     .font(FontId::new(13.0, medium_family()))
-                    .color(TEXT_DIM),
+                    .color(crate::theme::text_dim()),
             );
             ui.label(
                 RichText::new(format!("{elapsed:.1}s"))
                     .size(11.5)
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             );
         });
         return out;
@@ -321,20 +362,20 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
 
     if let Some(err) = tab.response_error.clone() {
         egui::Frame::new()
-            .fill(tint(ERR, 18))
-            .stroke(Stroke::new(1.0, tint(ERR, 100)))
+            .fill(tint(crate::theme::err(), 18))
+            .stroke(Stroke::new(1.0, tint(crate::theme::err(), 100)))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Request failed").font(FontId::new(14.0, semibold_family())).color(ERR));
+                ui.label(RichText::new("Request failed").font(FontId::new(14.0, semibold_family())).color(crate::theme::err()));
                 ui.add_space(4.0);
-                ui.add(egui::Label::new(RichText::new(err).font(FontId::monospace(12.5)).color(TEXT)).selectable(true));
+                ui.add(egui::Label::new(RichText::new(err).font(FontId::monospace(12.5)).color(crate::theme::text())).selectable(true));
                 ui.add_space(8.0);
                 ui.label(
                     RichText::new("Check the URL, the connection, or the active environment's variables, then send again.")
                         .size(11.5)
-                        .color(TEXT_FAINT),
+                        .color(crate::theme::text_faint()),
                 );
             });
         show_script_notes(ui, tab);
@@ -343,45 +384,57 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
 
     if tab.response.is_none() {
         ui.add_space((ui.available_height() * 0.24).clamp(20.0, 200.0));
-        ui.vertical_centered(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
-            ui.painter().rect(
-                rect,
-                CornerRadius::same(12),
-                BG_CARD,
-                Stroke::new(1.0, BORDER),
-                egui::StrokeKind::Inside,
-            );
-            let logo_rect = rect.shrink(10.0);
-            ui.painter()
-                .rect_filled(logo_rect, CornerRadius::same(8), tint(ACCENT, 60));
-            let c = rect.center();
-            let p = |x: f32, y: f32| egui::pos2(c.x + x, c.y + y);
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![p(4.0, -11.0), p(-8.0, 3.0), p(0.0, 3.0)],
-                ACCENT,
-                Stroke::NONE,
-            ));
-            ui.painter().add(egui::Shape::convex_polygon(
-                vec![p(-4.0, 11.0), p(8.0, -3.0), p(0.0, -3.0)],
-                ACCENT,
-                Stroke::NONE,
-            ));
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new("No response yet")
-                    .font(FontId::new(14.0, semibold_family()))
-                    .color(TEXT_DIM),
-            );
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(
-                    "Pick a request from the sidebar or type a URL, then press Ctrl+Enter to send.",
-                )
-                .size(12.0)
-                .color(TEXT_FAINT),
-            );
-        });
+        let full_w = ui.available_width();
+        ui.allocate_ui_with_layout(
+            egui::vec2(full_w, ui.available_height()),
+            egui::Layout::top_down(egui::Align::Center),
+            |ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+                ui.painter().rect(
+                    rect,
+                    CornerRadius::same(12),
+                    crate::theme::bg_card(),
+                    Stroke::new(1.0, crate::theme::border()),
+                    egui::StrokeKind::Inside,
+                );
+                let logo_rect = rect.shrink(10.0);
+                ui.painter().rect_filled(
+                    logo_rect,
+                    CornerRadius::same(8),
+                    tint(crate::theme::accent(), 60),
+                );
+                let c = rect.center();
+                let p = |x: f32, y: f32| egui::pos2(c.x + x, c.y + y);
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![p(4.0, -11.0), p(-8.0, 3.0), p(0.0, 3.0)],
+                    crate::theme::accent(),
+                    Stroke::NONE,
+                ));
+                ui.painter().add(egui::Shape::convex_polygon(
+                    vec![p(-4.0, 11.0), p(8.0, -3.0), p(0.0, -3.0)],
+                    crate::theme::accent(),
+                    Stroke::NONE,
+                ));
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("No response yet")
+                        .font(FontId::new(14.0, semibold_family()))
+                        .color(crate::theme::text_dim()),
+                );
+                ui.add_space(2.0);
+                let hint = if tab.spec.url.trim().is_empty() {
+                    format!("Pick a request from the sidebar or type a URL. Click Send or press {send_shortcut} to send it.")
+                } else {
+                    format!("Click Send or press {send_shortcut} to send this request.")
+                };
+                ui.label(
+                    RichText::new(hint)
+                        .size(12.0)
+                        .color(crate::theme::text_faint()),
+                );
+            },
+        );
         return out;
     }
 
@@ -449,7 +502,11 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
                 }
             } else {
                 if truncated {
-                    chip(ui, "PREVIEW TRUNCATED · COPY RETURNS THE FULL BODY", WARN);
+                    chip(
+                        ui,
+                        "PREVIEW TRUNCATED · COPY RETURNS THE FULL BODY",
+                        crate::theme::warn(),
+                    );
                     ui.add_space(6.0);
                 }
                 let job = if tab.resp_pretty && has_pretty {
@@ -460,8 +517,23 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
                 if job.text.is_empty() {
                     ui.add_space(24.0);
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new("Empty body").size(13.0).color(TEXT_DIM));
+                        ui.label(
+                            RichText::new("Empty body")
+                                .size(13.0)
+                                .color(crate::theme::text_dim()),
+                        );
                     });
+                } else if tab.resp_wrap {
+                    ScrollArea::vertical()
+                        .id_salt("resp-body-scroll-wrap")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(job)
+                                    .selectable(true)
+                                    .wrap_mode(egui::TextWrapMode::Wrap),
+                            );
+                        });
                 } else {
                     ScrollArea::both()
                         .id_salt("resp-body-scroll")
@@ -524,14 +596,14 @@ pub fn show_response(ui: &mut Ui, tab: &mut Tab, has_examples: usize) -> Respons
 fn show_saved_body_card(ui: &mut Ui, path: &str, size: usize) -> bool {
     let mut copy_clicked = false;
     egui::Frame::new()
-        .fill(tint(ACCENT, 16))
-        .stroke(Stroke::new(1.0, tint(ACCENT, 90)))
+        .fill(tint(crate::theme::accent(), 16))
+        .stroke(Stroke::new(1.0, tint(crate::theme::accent(), 90)))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                chip(ui, "SAVED TO DISK", ACCENT);
+                chip(ui, "SAVED TO DISK", crate::theme::accent());
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(format!(
@@ -539,7 +611,7 @@ fn show_saved_body_card(ui: &mut Ui, path: &str, size: usize) -> bool {
                         apiforge::http::human_size(size)
                     ))
                     .font(FontId::new(13.0, semibold_family()))
-                    .color(TEXT),
+                    .color(crate::theme::text()),
                 );
             });
             ui.add_space(6.0);
@@ -547,7 +619,7 @@ fn show_saved_body_card(ui: &mut Ui, path: &str, size: usize) -> bool {
                 egui::Label::new(
                     RichText::new(path)
                         .font(FontId::monospace(12.0))
-                        .color(TEXT_DIM),
+                        .color(crate::theme::text_dim()),
                 )
                 .selectable(true)
                 .wrap_mode(egui::TextWrapMode::Extend),
@@ -563,8 +635,8 @@ fn show_saved_body_card(ui: &mut Ui, path: &str, size: usize) -> bool {
 fn show_script_notes(ui: &mut Ui, tab: &Tab) {
     if let Some(err) = &tab.script_error {
         egui::Frame::new()
-            .fill(tint(WARN, 18))
-            .stroke(Stroke::new(1.0, tint(WARN, 90)))
+            .fill(tint(crate::theme::warn(), 18))
+            .stroke(Stroke::new(1.0, tint(crate::theme::warn(), 90)))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
@@ -572,18 +644,22 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
                 ui.label(
                     RichText::new("Script error")
                         .font(FontId::new(12.5, semibold_family()))
-                        .color(WARN),
+                        .color(crate::theme::warn()),
                 );
                 ui.add(
-                    egui::Label::new(RichText::new(err).font(FontId::monospace(12.0)).color(TEXT))
-                        .selectable(true),
+                    egui::Label::new(
+                        RichText::new(err)
+                            .font(FontId::monospace(12.0))
+                            .color(crate::theme::text()),
+                    )
+                    .selectable(true),
                 );
             });
         ui.add_space(8.0);
     }
     if tab.tests.is_empty() && tab.logs.is_empty() {
         if tab.resp_tab == RespTab::Tests && tab.response.is_some() {
-            ui.label(RichText::new("No tests in this request. Add pm.test(...) calls in the Scripts tab (Post-response).").size(12.0).color(TEXT_FAINT));
+            ui.label(RichText::new("No tests in this request. Add pm.test(...) calls in the Scripts tab (Post-response).").size(12.0).color(crate::theme::text_faint()));
         }
         return;
     }
@@ -595,22 +671,26 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
                 tab.tests.len()
             ))
             .font(FontId::new(12.5, semibold_family()))
-            .color(if passed == tab.tests.len() { OK } else { WARN }),
+            .color(if passed == tab.tests.len() {
+                crate::theme::ok()
+            } else {
+                crate::theme::warn()
+            }),
         );
         ui.add_space(4.0);
         for t in &tab.tests {
             egui::Frame::new()
                 .fill(if t.passed {
-                    tint(OK, 16)
+                    tint(crate::theme::ok(), 16)
                 } else {
-                    tint(ERR, 18)
+                    tint(crate::theme::err(), 18)
                 })
                 .stroke(Stroke::new(
                     1.0,
                     if t.passed {
-                        tint(OK, 70)
+                        tint(crate::theme::ok(), 70)
                     } else {
-                        tint(ERR, 90)
+                        tint(crate::theme::err(), 90)
                     },
                 ))
                 .corner_radius(CornerRadius::same(8))
@@ -621,9 +701,17 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
                         ui.label(
                             RichText::new(if t.passed { "PASS" } else { "FAIL" })
                                 .font(FontId::new(10.5, semibold_family()))
-                                .color(if t.passed { OK } else { ERR }),
+                                .color(if t.passed {
+                                    crate::theme::ok()
+                                } else {
+                                    crate::theme::err()
+                                }),
                         );
-                        ui.label(RichText::new(&t.name).size(12.5).color(TEXT));
+                        ui.label(
+                            RichText::new(&t.name)
+                                .size(12.5)
+                                .color(crate::theme::text()),
+                        );
                     });
                     if let Some(err) = &t.error {
                         ui.add_space(2.0);
@@ -631,7 +719,7 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
                             egui::Label::new(
                                 RichText::new(err)
                                     .font(FontId::monospace(11.5))
-                                    .color(TEXT_DIM),
+                                    .color(crate::theme::text_dim()),
                             )
                             .selectable(true),
                         );
@@ -645,8 +733,8 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
         section_label(ui, "CONSOLE");
         ui.add_space(2.0);
         egui::Frame::new()
-            .fill(BG_INPUT)
-            .stroke(Stroke::new(1.0, BORDER))
+            .fill(crate::theme::bg_input())
+            .stroke(Stroke::new(1.0, crate::theme::border()))
             .corner_radius(CornerRadius::same(8))
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
@@ -656,7 +744,7 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
                         egui::Label::new(
                             RichText::new(line)
                                 .font(FontId::monospace(12.0))
-                                .color(TEXT_DIM),
+                                .color(crate::theme::text_dim()),
                         )
                         .selectable(true),
                     );
@@ -698,7 +786,7 @@ fn show_binary_body(
         ..
     } = tab;
     ui.horizontal(|ui| {
-        chip(ui, "BINARY", ACCENT);
+        chip(ui, "BINARY", crate::theme::accent());
         ui.label(
             RichText::new(format!(
                 "{} · {}",
@@ -706,7 +794,7 @@ fn show_binary_body(
                 apiforge::http::human_size(total_len)
             ))
             .size(12.0)
-            .color(TEXT_DIM),
+            .color(crate::theme::text_dim()),
         );
         if preview_len < total_len {
             ui.label(
@@ -716,7 +804,7 @@ fn show_binary_body(
                     apiforge::http::human_size(total_len)
                 ))
                 .size(11.0)
-                .color(TEXT_FAINT),
+                .color(crate::theme::text_faint()),
             );
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -740,7 +828,7 @@ fn show_binary_body(
             egui::Label::new(
                 RichText::new(format!("Saved to: {p}"))
                     .font(FontId::monospace(11.5))
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             )
             .selectable(true)
             .wrap_mode(egui::TextWrapMode::Extend),
@@ -805,7 +893,7 @@ fn show_binary_body(
     ui.label(
         RichText::new("HEX DUMP (16 bytes per row)")
             .font(FontId::new(10.5, semibold_family()))
-            .color(TEXT_FAINT),
+            .color(crate::theme::text_faint()),
     );
     ui.add_space(4.0);
     ScrollArea::both()
@@ -816,7 +904,7 @@ fn show_binary_body(
                 egui::Label::new(
                     RichText::new(hex)
                         .font(FontId::monospace(11.5))
-                        .color(TEXT_DIM),
+                        .color(crate::theme::text_dim()),
                 )
                 .selectable(true)
                 .wrap_mode(egui::TextWrapMode::Extend),

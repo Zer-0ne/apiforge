@@ -79,8 +79,14 @@ fn main() -> eframe::Result {
             .with_title("ApiForge")
             .with_app_id("apiforge")
             .with_inner_size([1400.0, 900.0])
-            .with_min_inner_size([1040.0, 660.0])
+            .with_min_inner_size([900.0, 600.0])
             .with_icon(Arc::new(app_icon())),
+        glow_options: eframe::egui_glow::GlowConfiguration {
+            // Uncapped presentation: events and animations present immediately instead of
+            // being throttled by a 60 Hz GLX swap interval on some X11 setups.
+            vsync: false,
+            ..Default::default()
+        },
         ..Default::default()
     };
     eframe::run_native(

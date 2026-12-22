@@ -399,3 +399,125 @@ fn cli_env_selection_vault_unlock_iterations_and_misc() {
 
     let _ = std::fs::remove_dir_all(&home);
 }
+#[test]
+fn cli_flow_and_load_subcommands() {
+    let server = Server::start();
+    let home = temp_home("flowload");
+    let mut store = Store::default();
+    let mut col = Collection::new("Load API");
+    col.id = "col_load".into();
+    col.items.push(Node::Request(req_named(
+        "ok",
+        Method::GET,
+        &format!("{}/ok", server.base()),
+    )));
+    store.collections.push(col);
+    let mut bad = Collection::new("Bad Load API");
+    bad.id = "col_bad".into();
+    bad.items.push(Node::Request(req_named(
+        "boom",
+        Method::GET,
+        &format!("{}/boom", server.base()),
+    )));
+    store.collections.push(bad);
+    write_store(&home, &store);
+
+    // Flow from a JSON file: extract value then use it in the next step.
+    let flow_path = home.join("flow.json");
+    std::fs::write(
+        &flow_path,
+        format!(
+            r#"{{
+  "name": "CLI flow",
+  "steps": [
+    {{"name": "first", "method": "GET", "url": "{base}/ok", "extract": [{{"var": "okval", "source": "json", "path": "$.ok"}}], "expect_status": 200}},
+    {{"name": "second", "method": "GET", "url": "{base}/ok?flag={{{{okval}}}}", "expect_status": 200, "run_if": {{"var": "okval", "equals": "true"}}}}
+  ]
+}}"#,
+            base = server.base()
+        ),
+    )
+    .unwrap();
+    let out = run_cli(&home, &["flow", flow_path.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("flow JSON report");
+    assert_eq!(v["passed"], true, "{v}");
+    assert_eq!(v["steps"].as_array().unwrap().len(), 2);
+    assert_eq!(v["steps"][0]["extracted"]["okval"], "true");
+    assert_eq!(v["variables"]["okval"], "true");
+
+    // Failing flow expectation → exit code 1.
+    let bad_flow = home.join("bad-flow.json");
+    std::fs::write(
+        &bad_flow,
+        format!(
+            r#"{{"name":"bad","steps":[{{"name":"nope","method":"GET","url":"{}/ok","expect_status":201}}]}}"#,
+            server.base()
+        ),
+    )
+    .unwrap();
+    let out = run_cli(&home, &["flow", bad_flow.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("FAIL"));
+    // Invalid flow JSON → config error exit 2.
+    let broken = home.join("broken.json");
+    std::fs::write(&broken, "{bad json").unwrap();
+    let out = run_cli(&home, &["flow", broken.to_str().unwrap()]);
+    assert_eq!(out.status.code(), Some(2));
+    // Unknown flow name → exit 2.
+    let out = run_cli(&home, &["flow", "does-not-exist"]);
+    assert_eq!(out.status.code(), Some(2));
+
+    // Load test against a passing collection → exit 0 and JSON fields present.
+    let out = run_cli(
+        &home,
+        &[
+            "load",
+            "Load API",
+            "--vus",
+            "2",
+            "--duration",
+            "1",
+            "--json",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("load JSON");
+    assert!(v["total"].as_u64().unwrap() > 0, "{v}");
+    assert_eq!(v["failed"], 0, "{v}");
+    assert!(v["rps"].as_f64().unwrap() > 0.0);
+    assert!(v["latency_ms"]["p95"].is_u64());
+    // Failing load → exit 1.
+    let out = run_cli(
+        &home,
+        &[
+            "load",
+            "Bad Load API",
+            "--vus",
+            "1",
+            "--duration",
+            "1",
+            "--json",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["failed"].as_u64().unwrap() > 0, "{v}");
+    // Validation and missing collection → exit 2.
+    let out = run_cli(&home, &["load", "Load API", "--vus", "0"]);
+    assert_eq!(out.status.code(), Some(2));
+    let out = run_cli(&home, &["load", "No Such API"]);
+    assert_eq!(out.status.code(), Some(2));
+
+    let _ = std::fs::remove_dir_all(&home);
+}

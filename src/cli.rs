@@ -22,6 +22,10 @@ ApiForge — native API client (headless CLI)
 USAGE:
   apiforge                                      launch the desktop app
   apiforge run <collection>[, ...] [OPTIONS]    run a saved collection headlessly
+  apiforge flow <flow-name-or-file.json> [--env NAME] [--json]
+                                                run a multi-step flow
+  apiforge load <collection> [--vus N] [--duration SECS] [--rate RPS] [--env NAME] [--json]
+                                                run a local load test
   apiforge collections                          list collections and environments
   apiforge --version | --help | help
 
@@ -423,6 +427,269 @@ fn print_collections(store_path: &std::path::Path) -> i32 {
 
 /// Dispatch CLI arguments. Returns `Some(exit_code)` for a CLI invocation and
 /// `None` when the desktop GUI should start (no arguments).
+// ---------------------------------------------------------------------------
+// flow / load subcommands
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowArgs {
+    pub target: String,
+    pub env: Option<String>,
+    pub json: bool,
+}
+
+pub fn parse_flow_args(args: &[String]) -> Result<FlowArgs, String> {
+    let mut out = FlowArgs {
+        target: String::new(),
+        env: None,
+        json: false,
+    };
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => return Err("help".into()),
+            "--json" => out.json = true,
+            "--env" => {
+                i += 1;
+                let v = args.get(i).ok_or("--env needs a value")?;
+                out.env = Some(v.trim().to_string());
+            }
+            other if other.starts_with('-') => return Err(format!("unknown option {other}")),
+            other => {
+                if !out.target.is_empty() {
+                    return Err("flow takes exactly one flow name or file path".into());
+                }
+                out.target = other.to_string();
+            }
+        }
+        i += 1;
+    }
+    if out.target.is_empty() {
+        return Err("missing flow name or JSON file path".into());
+    }
+    Ok(out)
+}
+
+fn flow_report_json(report: &crate::flow::FlowReport) -> String {
+    let steps: Vec<serde_json::Value> = report
+        .steps
+        .iter()
+        .map(|s| {
+            serde_json::json!({
+                "name": s.name,
+                "status": s.status,
+                "duration_ms": s.duration_ms,
+                "attempts": s.attempts,
+                "skipped": s.skipped,
+                "passed": s.passed,
+                "error": s.error,
+                "extracted": s.extracted,
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "name": report.name,
+        "passed": report.passed(),
+        "duration_ms": report.duration_ms,
+        "variables": report.variables,
+        "steps": steps,
+    }))
+    .unwrap_or_else(|_| "{}".into())
+}
+
+fn unlock_vault_if_env(store: &mut Store) -> Result<(), String> {
+    if let Ok(pass) = std::env::var("APIFORGE_VAULT_PASSPHRASE") {
+        if !pass.is_empty() {
+            let vp = crate::vault::vault_path();
+            if crate::vault::exists(&vp) {
+                store.vault = crate::vault::unlock(&vp, &pass)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn execute_flow(args: &FlowArgs, store_path: &std::path::Path) -> i32 {
+    if !store_path.exists() {
+        eprintln!("error: no ApiForge store at {}", store_path.display());
+        return 2;
+    }
+    let mut store = Store::load_or_seed(store_path);
+    if let Err(e) = unlock_vault_if_env(&mut store) {
+        eprintln!("error: {e}");
+        return 2;
+    }
+    if let Some(env) = &args.env {
+        if !store.environments.iter().any(|e| e.name == *env) {
+            eprintln!("error: environment not found: \"{env}\"");
+            return 2;
+        }
+        store.active_env = Some(env.clone());
+    }
+    let report = if std::path::Path::new(&args.target).is_file() {
+        let text = match std::fs::read_to_string(&args.target) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("error: could not read {}: {e}", args.target);
+                return 2;
+            }
+        };
+        crate::flow::run_flow_json(&store, &text, &store.settings)
+    } else if let Some(flow) = store
+        .flows
+        .iter()
+        .find(|f| f.name == args.target || f.id == args.target)
+    {
+        Ok(crate::flow::run_flow(&store, flow, &store.settings))
+    } else {
+        Err(format!(
+            "flow not found: \"{}\" (pass a flow name or a JSON file)",
+            args.target
+        ))
+    };
+    match report {
+        Ok(report) => {
+            if args.json {
+                println!("{}", flow_report_json(&report));
+            } else {
+                print!("{}", report.to_text());
+            }
+            if report.passed() {
+                0
+            } else {
+                1
+            }
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            2
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoadCmdArgs {
+    pub collection: String,
+    pub vus: usize,
+    pub duration: u64,
+    pub rate: u64,
+    pub env: Option<String>,
+    pub json: bool,
+}
+
+impl Default for LoadCmdArgs {
+    fn default() -> Self {
+        LoadCmdArgs {
+            collection: String::new(),
+            vus: 4,
+            duration: 10,
+            rate: 0,
+            env: None,
+            json: false,
+        }
+    }
+}
+
+pub fn parse_load_args(args: &[String]) -> Result<LoadCmdArgs, String> {
+    let mut out = LoadCmdArgs::default();
+    let mut i = 0usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--help" | "-h" => return Err("help".into()),
+            "--json" => out.json = true,
+            "--vus" => {
+                i += 1;
+                let v = args.get(i).ok_or("--vus needs a value")?;
+                out.vus = v.parse().map_err(|_| format!("invalid --vus value: {v}"))?;
+                if out.vus == 0 || out.vus > 256 {
+                    return Err("--vus must be between 1 and 256".into());
+                }
+            }
+            "--duration" | "--seconds" => {
+                i += 1;
+                let v = args.get(i).ok_or("--duration needs a value")?;
+                out.duration = v
+                    .parse()
+                    .map_err(|_| format!("invalid --duration value: {v}"))?;
+                if out.duration == 0 || out.duration > 3600 {
+                    return Err("--duration must be between 1 and 3600 seconds".into());
+                }
+            }
+            "--rate" => {
+                i += 1;
+                let v = args.get(i).ok_or("--rate needs a value")?;
+                out.rate = v
+                    .parse()
+                    .map_err(|_| format!("invalid --rate value: {v}"))?;
+            }
+            "--env" => {
+                i += 1;
+                let v = args.get(i).ok_or("--env needs a value")?;
+                out.env = Some(v.trim().to_string());
+            }
+            other if other.starts_with('-') => return Err(format!("unknown option {other}")),
+            other => {
+                if !out.collection.is_empty() {
+                    return Err("load takes exactly one collection".into());
+                }
+                out.collection = other.to_string();
+            }
+        }
+        i += 1;
+    }
+    if out.collection.is_empty() {
+        return Err("missing collection name or id".into());
+    }
+    Ok(out)
+}
+
+pub fn execute_load(args: &LoadCmdArgs, store_path: &std::path::Path) -> i32 {
+    if !store_path.exists() {
+        eprintln!("error: no ApiForge store at {}", store_path.display());
+        return 2;
+    }
+    let mut store = Store::load_or_seed(store_path);
+    if let Err(e) = unlock_vault_if_env(&mut store) {
+        eprintln!("error: {e}");
+        return 2;
+    }
+    if let Some(env) = &args.env {
+        if !store.environments.iter().any(|e| e.name == *env) {
+            eprintln!("error: environment not found: \"{env}\"");
+            return 2;
+        }
+        store.active_env = Some(env.clone());
+    }
+    let Some(col) = find_collection(&store, &args.collection) else {
+        eprintln!("error: collection not found: \"{}\"", args.collection);
+        return 2;
+    };
+    let mut cfg = crate::load::LoadConfig::new(&col.id, args.vus, args.duration);
+    cfg.rate_limit_per_sec = args.rate;
+    let stop = AtomicBool::new(false);
+    let stats = crate::load::run_load(&store, &cfg, &stop, &|_n| {});
+    if stats
+        .errors
+        .iter()
+        .any(|e| e.starts_with("collection has no requests") || e.contains(": "))
+        && stats.total == 0
+    {
+        // Configuration problem (prepare error or empty collection).
+        eprintln!("error: {}", stats.errors.join("; "));
+        return 2;
+    }
+    if args.json {
+        println!("{}", stats.to_json());
+    } else {
+        print!("{}", stats.to_text());
+    }
+    if stats.failed == 0 {
+        0
+    } else {
+        1
+    }
+}
+
 pub fn maybe_run(args: &[String]) -> Option<i32> {
     let first = args.first()?.as_str();
     match first {
@@ -449,6 +716,34 @@ pub fn maybe_run(args: &[String]) -> Option<i32> {
                     let path = store_path();
                     Some(execute_run(&parsed, &path))
                 }
+                Err(e) if e == "help" => {
+                    println!("{USAGE}");
+                    Some(0)
+                }
+                Err(e) => {
+                    eprintln!("error: {e}\n\n{USAGE}");
+                    Some(2)
+                }
+            }
+        }
+        "flow" => {
+            let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+            match parse_flow_args(&rest) {
+                Ok(parsed) => Some(execute_flow(&parsed, &store_path())),
+                Err(e) if e == "help" => {
+                    println!("{USAGE}");
+                    Some(0)
+                }
+                Err(e) => {
+                    eprintln!("error: {e}\n\n{USAGE}");
+                    Some(2)
+                }
+            }
+        }
+        "load" => {
+            let rest: Vec<String> = args.iter().skip(1).cloned().collect();
+            match parse_load_args(&rest) {
+                Ok(parsed) => Some(execute_load(&parsed, &store_path())),
                 Err(e) if e == "help" => {
                     println!("{USAGE}");
                     Some(0)
@@ -548,5 +843,40 @@ mod tests {
             "col_pay"
         );
         assert!(find_collection(&store, "nope").is_none());
+    }
+    #[test]
+    fn parse_flow_and_load_args() {
+        assert_eq!(parse_flow_args(&s(&["login"])).unwrap().target, "login");
+        let f = parse_flow_args(&s(&["f.json", "--env", "Staging", "--json"])).unwrap();
+        assert_eq!(f.env.as_deref(), Some("Staging"));
+        assert!(f.json);
+        assert!(parse_flow_args(&s(&[])).is_err());
+        assert!(parse_flow_args(&s(&["a", "b"])).is_err());
+        assert!(parse_flow_args(&s(&["--nope"])).is_err());
+        assert_eq!(parse_flow_args(&s(&["--help"])).unwrap_err(), "help");
+
+        let l = parse_load_args(&s(&[
+            "API",
+            "--vus",
+            "8",
+            "--duration",
+            "3",
+            "--rate",
+            "100",
+            "--json",
+        ]))
+        .unwrap();
+        assert_eq!(l.collection, "API");
+        assert_eq!(l.vus, 8);
+        assert_eq!(l.duration, 3);
+        assert_eq!(l.rate, 100);
+        assert!(l.json);
+        assert_eq!(parse_load_args(&s(&["API"])).unwrap().vus, 4);
+        assert!(parse_load_args(&s(&["API", "--vus", "0"])).is_err());
+        assert!(parse_load_args(&s(&["API", "--vus", "999"])).is_err());
+        assert!(parse_load_args(&s(&["API", "--duration", "0"])).is_err());
+        assert!(parse_load_args(&s(&[])).is_err());
+        assert_eq!(maybe_run(&s(&["flow"])), Some(2));
+        assert_eq!(maybe_run(&s(&["load"])), Some(2));
     }
 }

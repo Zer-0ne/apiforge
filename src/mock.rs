@@ -14,6 +14,28 @@ enum Seg {
     Param,
 }
 
+/// Fault injection rule applied to matching mock requests.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct MockFault {
+    /// Match method (empty = any).
+    pub method: String,
+    /// Substring match against the request path (empty = any).
+    pub path_contains: String,
+    /// Force this HTTP status (with a small JSON fault body).
+    pub status: Option<u16>,
+    /// Artificial latency before answering.
+    pub delay_ms: u64,
+    /// Close the connection without any response (simulates network failure).
+    pub drop_connection: bool,
+}
+
+impl MockFault {
+    pub fn matches(&self, method: &str, path: &str) -> bool {
+        (self.method.trim().is_empty() || self.method.eq_ignore_ascii_case(method))
+            && (self.path_contains.trim().is_empty() || path.contains(self.path_contains.trim()))
+    }
+}
+
 #[derive(Clone, Debug)]
 struct MockRoute {
     method: String,
@@ -133,6 +155,50 @@ fn build_routes(store: &Store, collection_id: &str, folder_id: Option<&str>) -> 
             });
         }
     }
+    // Spec-driven mock data: operations from the collection's OpenAPI spec.
+    if !col.openapi_spec.trim().is_empty() {
+        if let Ok(ops) = crate::contract::spec_operations(&col.openapi_spec) {
+            for op in ops {
+                let mut segs = Vec::new();
+                let mut display = String::new();
+                for raw in op.path.split('/') {
+                    if raw.is_empty() {
+                        continue;
+                    }
+                    if raw.starts_with('{') && raw.ends_with('}') {
+                        segs.push(Seg::Param);
+                        display.push_str("/:param");
+                    } else {
+                        segs.push(Seg::Lit(raw.to_string()));
+                        display.push('/');
+                        display.push_str(raw);
+                    }
+                }
+                if display.is_empty() {
+                    display.push('/');
+                }
+                let dup = routes
+                    .iter()
+                    .any(|r| r.method == op.method && r.display_path == display);
+                if dup {
+                    continue;
+                }
+                routes.push(MockRoute {
+                    method: op.method,
+                    segments: segs,
+                    display_path: display,
+                    status: if op.status == 0 { 200 } else { op.status },
+                    status_text: if (200..300).contains(&op.status) {
+                        "OK".into()
+                    } else {
+                        "Error".into()
+                    },
+                    headers: vec![("Content-Type".into(), op.content_type)],
+                    body: op.body.into_bytes(),
+                });
+            }
+        }
+    }
     routes
 }
 
@@ -143,6 +209,17 @@ impl MockServer {
         collection_id: &str,
         folder_id: Option<&str>,
         port: u16,
+    ) -> Result<MockServer, String> {
+        Self::start_with_faults(store, collection_id, folder_id, port, Vec::new())
+    }
+
+    /// Start the mock server with fault-injection rules applied per request.
+    pub fn start_with_faults(
+        store: &Store,
+        collection_id: &str,
+        folder_id: Option<&str>,
+        port: u16,
+        faults: Vec<MockFault>,
     ) -> Result<MockServer, String> {
         let routes = build_routes(store, collection_id, folder_id);
         if routes.is_empty() {
@@ -158,6 +235,7 @@ impl MockServer {
         let stop_thread = stop.clone();
         let routes_shared = Arc::new(routes);
         let routes_for_thread = routes_shared.clone();
+        let faults = Arc::new(faults);
         let handle = thread::spawn(move || {
             while !stop_thread.load(Ordering::Relaxed) {
                 match listener.accept() {
@@ -165,7 +243,7 @@ impl MockServer {
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
                         let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
-                        handle_connection(stream, &routes_for_thread);
+                        handle_connection(stream, &routes_for_thread, &faults);
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(8));
@@ -187,7 +265,7 @@ impl MockServer {
     }
 }
 
-fn handle_connection(mut stream: TcpStream, routes: &[MockRoute]) {
+fn handle_connection(mut stream: TcpStream, routes: &[MockRoute], faults: &[MockFault]) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let header_end;
@@ -232,6 +310,49 @@ fn handle_connection(mut stream: TcpStream, routes: &[MockRoute]) {
             Ok(0) => break,
             Ok(n) => body.extend_from_slice(&chunk[..n]),
             Err(_) => break,
+        }
+    }
+
+    // Fault injection (delay / dropped connection / forced status).
+    let active_fault = faults.iter().find(|f| f.matches(&method, path));
+    if let Some(fault) = active_fault {
+        if fault.delay_ms > 0 {
+            thread::sleep(Duration::from_millis(fault.delay_ms.min(30_000)));
+        }
+        if fault.drop_connection {
+            return;
+        }
+        if let Some(status) = fault.status {
+            let reason = match status {
+                400 => "Bad Request",
+                401 => "Unauthorized",
+                403 => "Forbidden",
+                404 => "Not Found",
+                429 => "Too Many Requests",
+                500 => "Internal Server Error",
+                502 => "Bad Gateway",
+                503 => "Service Unavailable",
+                504 => "Gateway Timeout",
+                _ => "Fault",
+            };
+            let body = serde_json::json!({
+                "mockFault": true,
+                "status": status,
+                "method": method,
+                "path": path,
+            })
+            .to_string();
+            let head = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n",
+                if method == "HEAD" { 0 } else { body.len() }
+            );
+            let mut out = head.into_bytes();
+            if method != "HEAD" {
+                out.extend_from_slice(body.as_bytes());
+            }
+            let _ = stream.write_all(&out);
+            let _ = stream.flush();
+            return;
         }
     }
 
@@ -379,5 +500,105 @@ mod tests {
         let mut resp = String::new();
         stream.read_to_string(&mut resp).unwrap();
         assert!(resp.starts_with("HTTP/1.1 404 Not Found"), "{resp}");
+    }
+    #[test]
+    fn mock_serves_spec_operations_and_faults() {
+        let spec = r#"{
+          "openapi": "3.0.3",
+          "info": {"title": "Mock", "version": "1"},
+          "paths": {
+            "/pets/{id}": {
+              "get": {
+                "responses": {
+                  "200": {
+                    "description": "ok",
+                    "content": {
+                      "application/json": {
+                        "schema": {
+                          "type": "object",
+                          "properties": {"id": {"type": "integer"}, "name": {"type": "string"}}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }"#;
+        let mut store = Store::default();
+        let mut col = Collection::new("Spec API");
+        col.id = "col_spec".into();
+        col.openapi_spec = spec.to_string();
+        store.collections.push(col);
+        let fault = MockFault {
+            method: "GET".into(),
+            path_contains: "/pets/".into(),
+            status: Some(503),
+            delay_ms: 25,
+            drop_connection: false,
+        };
+        let mut server =
+            MockServer::start_with_faults(&store, "col_spec", None, 0, vec![fault]).unwrap();
+        let port = server.port;
+        assert!(
+            server
+                .route_list
+                .iter()
+                .any(|r| r == "GET /pets/:param -> 200"),
+            "{:?}",
+            server.route_list
+        );
+        let call = |method: &str, path: &str| -> String {
+            use std::io::{Read, Write};
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(3)))
+                .unwrap();
+            let _ = stream.write_all(
+                format!("{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            );
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            resp
+        };
+        // Fault matches GET /pets/* -> 503 after a delay.
+        let started = std::time::Instant::now();
+        let resp = call("GET", "/pets/7");
+        assert!(resp.starts_with("HTTP/1.1 503"), "{resp}");
+        assert!(resp.contains("mockFault"), "{resp}");
+        assert!(started.elapsed().as_millis() >= 20, "delay applied");
+        // Other paths still work (404 since not mocked).
+        let other = call("GET", "/other");
+        assert!(other.starts_with("HTTP/1.1 404"), "{other}");
+
+        // Without faults the spec route serves the sample body.
+        server.stop();
+        let mut server2 = MockServer::start(&store, "col_spec", None, 0).unwrap();
+        let port = server2.port;
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        use std::io::{Read, Write};
+        let _ = stream.write_all(b"GET /pets/7 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        let mut resp = String::new();
+        let _ = stream.read_to_string(&mut resp);
+        assert!(resp.starts_with("HTTP/1.1 200"), "{resp}");
+        assert!(resp.contains("\"name\":\"sample\""), "{resp}");
+
+        // Drop-connection fault closes without a response.
+        let drop_fault = MockFault {
+            method: String::new(),
+            path_contains: "/pets/".into(),
+            drop_connection: true,
+            ..Default::default()
+        };
+        server2.stop();
+        let server3 =
+            MockServer::start_with_faults(&store, "col_spec", None, 0, vec![drop_fault]).unwrap();
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", server3.port)).unwrap();
+        let _ = stream.write_all(b"GET /pets/7 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        let mut resp = String::new();
+        let _ = stream.read_to_string(&mut resp);
+        assert!(resp.is_empty(), "expected dropped connection, got {resp:?}");
     }
 }
