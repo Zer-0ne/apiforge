@@ -477,6 +477,7 @@ mod tests {
                     size: 0,
                 },
             )],
+            pinned: false,
         })];
         let server = MockServer::start(&store, &store.collections[0].id, None, 0).unwrap();
         let port = server.port;

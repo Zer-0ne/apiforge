@@ -789,6 +789,7 @@ fn nodes_from_postman(items: &Value) -> Vec<Node> {
                 id: new_id("req"),
                 spec,
                 examples,
+                pinned: false,
             }));
         }
     }

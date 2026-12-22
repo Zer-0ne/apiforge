@@ -790,6 +790,9 @@ pub struct SavedRequest {
     pub spec: RequestSpec,
     #[serde(default)]
     pub examples: Vec<Example>,
+    /// Pinned requests sort to the top of their collection tree.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 impl SavedRequest {
@@ -798,6 +801,7 @@ impl SavedRequest {
             id: new_id("req"),
             spec,
             examples: Vec::new(),
+            pinned: false,
         }
     }
 }
@@ -1714,6 +1718,7 @@ fn migrate_v1(old: V1Store) -> Store {
                         id: r.id,
                         spec,
                         examples: Vec::new(),
+                        pinned: false,
                     })
                 })
                 .collect();

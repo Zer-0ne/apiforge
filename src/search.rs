@@ -404,6 +404,7 @@ mod tests {
                 ..Default::default()
             },
             examples: vec![],
+            pinned: false,
         }));
         col.items.push(Node::Folder(folder));
         col.items.push(Node::Request(SavedRequest {
@@ -415,6 +416,7 @@ mod tests {
                 ..Default::default()
             },
             examples: vec![],
+            pinned: false,
         }));
         store.collections.push(col);
         let mut env = Environment::new("Staging");

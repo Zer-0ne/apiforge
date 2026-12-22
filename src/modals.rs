@@ -46,7 +46,7 @@ fn modal_window<R>(
             egui::Frame::new()
                 .fill(crate::theme::bg_card())
                 .stroke(Stroke::new(1.0, crate::theme::border_strong()))
-                .corner_radius(CornerRadius::same(14))
+                .corner_radius(CornerRadius::same(12))
                 .inner_margin(Margin::same(18))
                 .show(ui, |ui| {
                     ui.set_width(width);
@@ -536,7 +536,7 @@ impl ApiForge {
                         } else {
                             crate::theme::accent()
                         })
-                        .corner_radius(CornerRadius::same(8))
+                        .corner_radius(CornerRadius::same(10))
                         .min_size(egui::vec2(86.0, 32.0));
                         if ui.add_enabled(true, btn).clicked() {
                             submit = true;
@@ -608,7 +608,7 @@ impl ApiForge {
                                     } else {
                                         Stroke::NONE
                                     })
-                                    .corner_radius(CornerRadius::same(7))
+                                    .corner_radius(CornerRadius::same(8))
                                     .min_size(Vec2::new(168.0, 30.0)),
                                 );
                                 if resp.clicked() {
@@ -1942,7 +1942,7 @@ impl ApiForge {
                     }
                     if let Some(srv) = &self.mock.server {
                         ui.add_space(12.0);
-                        egui::Frame::new().fill(crate::theme::bg_input()).stroke(Stroke::new(1.0, crate::theme::border())).corner_radius(CornerRadius::same(9)).inner_margin(Margin::same(12)).show(ui, |ui| {
+                        egui::Frame::new().fill(crate::theme::bg_input()).stroke(Stroke::new(1.0, crate::theme::border())).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 chip(ui, "RUNNING", crate::theme::ok());
@@ -2035,7 +2035,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(crate::theme::bg_input())
                             .stroke(Stroke::new(1.0, crate::theme::border()))
-                            .corner_radius(CornerRadius::same(9))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -2248,7 +2248,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(crate::theme::bg_input())
                             .stroke(Stroke::new(1.0, crate::theme::border()))
-                            .corner_radius(CornerRadius::same(9))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -2857,7 +2857,7 @@ impl ApiForge {
                                 if resp.hovered() {
                                     ui.painter().rect_filled(
                                         rect,
-                                        CornerRadius::same(8),
+                                        CornerRadius::same(10),
                                         crate::theme::bg_hover(),
                                     );
                                 }
@@ -3165,7 +3165,7 @@ impl ApiForge {
                     egui::Frame::new()
                         .fill(crate::theme::bg_input())
                         .stroke(Stroke::new(1.0, crate::theme::border()))
-                        .corner_radius(CornerRadius::same(9))
+                        .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -3294,7 +3294,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(tint(crate::theme::err(), 18))
                             .stroke(Stroke::new(1.0, tint(crate::theme::err(), 100)))
-                            .corner_radius(CornerRadius::same(8))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(9))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -3322,7 +3322,7 @@ impl ApiForge {
                     egui::Frame::new()
                         .fill(crate::theme::bg_input())
                         .stroke(Stroke::new(1.0, crate::theme::border()))
-                        .corner_radius(CornerRadius::same(9))
+                        .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -3549,7 +3549,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(tint(crate::theme::err(), 18))
                             .stroke(Stroke::new(1.0, tint(crate::theme::err(), 100)))
-                            .corner_radius(CornerRadius::same(8))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(9))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -3625,7 +3625,7 @@ impl ApiForge {
                     egui::Frame::new()
                         .fill(crate::theme::bg_input())
                         .stroke(Stroke::new(1.0, crate::theme::border()))
-                        .corner_radius(CornerRadius::same(9))
+                        .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -3818,7 +3818,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(tint(crate::theme::err(), 18))
                             .stroke(Stroke::new(1.0, tint(crate::theme::err(), 90)))
-                            .corner_radius(CornerRadius::same(9))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -3969,7 +3969,7 @@ impl ApiForge {
                             egui::Frame::new()
                                 .fill(crate::theme::bg_input())
                                 .stroke(Stroke::new(1.0, crate::theme::border()))
-                                .corner_radius(CornerRadius::same(9))
+                                .corner_radius(CornerRadius::same(10))
                                 .inner_margin(Margin::same(8))
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
@@ -4004,7 +4004,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(tint(crate::theme::err(), 18))
                             .stroke(Stroke::new(1.0, tint(crate::theme::err(), 90)))
-                            .corner_radius(CornerRadius::same(9))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -4042,7 +4042,7 @@ impl ApiForge {
                                     crate::theme::border()
                                 },
                             ))
-                            .corner_radius(CornerRadius::same(9))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -4410,7 +4410,7 @@ impl ApiForge {
                     egui::Frame::new()
                         .fill(crate::theme::bg_input())
                         .stroke(Stroke::new(1.0, crate::theme::border()))
-                        .corner_radius(CornerRadius::same(9))
+                        .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -4578,7 +4578,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(tint(crate::theme::err(), 18))
                             .stroke(Stroke::new(1.0, tint(crate::theme::err(), 100)))
-                            .corner_radius(CornerRadius::same(8))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -4705,7 +4705,7 @@ impl ApiForge {
                                 egui::Frame::new()
                                     .fill(tint(crate::theme::err(), 18))
                                     .stroke(Stroke::new(1.0, tint(crate::theme::err(), 100)))
-                                    .corner_radius(CornerRadius::same(8))
+                                    .corner_radius(CornerRadius::same(10))
                                     .inner_margin(Margin::same(10))
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
@@ -4861,7 +4861,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(tint(crate::theme::err(), 18))
                             .stroke(Stroke::new(1.0, tint(crate::theme::err(), 100)))
-                            .corner_radius(CornerRadius::same(8))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -4936,7 +4936,7 @@ impl ApiForge {
                                             egui::Frame::new()
                                                 .fill(crate::theme::bg_input())
                                                 .stroke(Stroke::new(1.0, crate::theme::border()))
-                                                .corner_radius(CornerRadius::same(8))
+                                                .corner_radius(CornerRadius::same(10))
                                                 .inner_margin(Margin::symmetric(10, 7))
                                                 .show(ui, |ui| {
                                                     ui.set_width(ui.available_width());
@@ -5202,7 +5202,7 @@ impl ApiForge {
                                         .color(Color32::WHITE),
                                 )
                                 .fill(crate::theme::err())
-                                .corner_radius(CornerRadius::same(8))
+                                .corner_radius(CornerRadius::same(10))
                                 .min_size(egui::vec2(86.0, 32.0));
                                 ui.add(btn).clicked()
                             } else {
@@ -5256,7 +5256,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(tint(crate::theme::err(), 18))
                             .stroke(Stroke::new(1.0, tint(crate::theme::err(), 90)))
-                            .corner_radius(CornerRadius::same(9))
+                            .corner_radius(CornerRadius::same(10))
                             .inner_margin(Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -5506,7 +5506,7 @@ impl ApiForge {
         egui::Frame::new()
             .fill(crate::theme::bg_input())
             .stroke(Stroke::new(1.0, crate::theme::border()))
-            .corner_radius(CornerRadius::same(9))
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -5719,7 +5719,7 @@ impl ApiForge {
                         egui::Frame::new()
                             .fill(crate::theme::bg_input())
                             .stroke(Stroke::new(1.0, tint(color, 80)))
-                            .corner_radius(CornerRadius::same(7))
+                            .corner_radius(CornerRadius::same(8))
                             .inner_margin(Margin::symmetric(10, 7))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
@@ -5830,7 +5830,7 @@ impl ApiForge {
                     egui::Frame::new()
                         .fill(crate::theme::bg_input())
                         .stroke(Stroke::new(1.0, crate::theme::border()))
-                        .corner_radius(CornerRadius::same(8))
+                        .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());

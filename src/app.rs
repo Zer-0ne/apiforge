@@ -2133,7 +2133,7 @@ impl ApiForge {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if secondary_button(ui, "Settings", true)
+                if ghost_button(ui, "Settings", true)
                     .on_hover_text(apiforge::keys::pretty_shortcut(
                         &self.store.settings.shortcuts.settings,
                     ))
@@ -2141,7 +2141,13 @@ impl ApiForge {
                 {
                     self.modal = Some(Modal::Settings);
                 }
-                ui.menu_button("Tools", |ui| {
+                ui.scope(|ui| {
+                    let w = &mut ui.style_mut().visuals.widgets;
+                    w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                    w.inactive.bg_stroke = Stroke::NONE;
+                    w.hovered.weak_bg_fill = crate::theme::bg_hover();
+                    w.hovered.bg_stroke = Stroke::NONE;
+                    ui.menu_button("Tools", |ui| {
                         let menu_h = (ui.ctx().content_rect().height() - 90.0).max(180.0);
                         ScrollArea::vertical()
                             .id_salt("tools-menu-scroll")
@@ -2341,7 +2347,8 @@ impl ApiForge {
                             });
                     },
                 );
-                if secondary_button(ui, "Import", true).clicked() {
+                });
+                if ghost_button(ui, "Import", true).clicked() {
                     self.modal = Some(Modal::Import {
                         kind: ImportKind::Postman,
                         text: String::new(),

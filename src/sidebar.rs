@@ -21,6 +21,7 @@ enum NodeSnap {
         id: String,
         method: Method,
         name: String,
+        pinned: bool,
     },
 }
 
@@ -43,6 +44,7 @@ fn snap_nodes(nodes: &[Node]) -> (Vec<NodeSnap>, usize) {
                     id: r.id.clone(),
                     method: r.spec.method,
                     name: r.spec.display_name(),
+                    pinned: r.pinned,
                 });
             }
             Node::Folder(f) => {
@@ -57,6 +59,12 @@ fn snap_nodes(nodes: &[Node]) -> (Vec<NodeSnap>, usize) {
             }
         }
     }
+    // Pinned requests float to the top of their level; folders stay grouped.
+    out.sort_by_key(|n| match n {
+        NodeSnap::Request { pinned: true, .. } => 0,
+        NodeSnap::Folder { .. } => 1,
+        NodeSnap::Request { pinned: false, .. } => 2,
+    });
     (out, total)
 }
 
@@ -75,6 +83,7 @@ pub enum SideAction {
     OpenExamples(String, String),
     ToggleFolder(String),
     DuplicateRequest(String, String),
+    PinRequest(String, String, bool),
 }
 
 impl ApiForge {
@@ -253,7 +262,10 @@ impl ApiForge {
                         });
                     }
                     for (col_id, col_name, node, _) in hits {
-                        if let NodeSnap::Request { id, method, name } = node {
+                        if let NodeSnap::Request {
+                            id, method, name, ..
+                        } = node
+                        {
                             let selected = active_linked
                                 .as_ref()
                                 .map(|(c, r)| c == &col_id && r == id)
@@ -433,6 +445,12 @@ impl ApiForge {
                 });
             }
             SideAction::DeleteNode(col, node) => self.confirm_delete(&col, &node),
+            SideAction::PinRequest(col, req, pin) => {
+                if let Some(r) = self.store.find_request_mut(&col, &req) {
+                    r.pinned = pin;
+                    self.touch();
+                }
+            }
             SideAction::RunFolder(col, folder) => {
                 self.runner.collection_id = Some(col);
                 self.runner.folder_id = folder;
@@ -1054,32 +1072,45 @@ fn render_tree(
                     );
                 }
             }
-            NodeSnap::Request { id, method, name } => {
+            NodeSnap::Request {
+                id,
+                method,
+                name,
+                pinned,
+            } => {
                 let selected = active_linked
                     .as_ref()
                     .map(|(c, r)| c == &col.id && r == id)
                     .unwrap_or(false);
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-                if selected {
+                if selected || resp.hovered() {
                     ui.painter()
-                        .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());
+                        .rect_filled(rect, CornerRadius::same(8), crate::theme::bg_hover());
+                }
+                if *pinned {
+                    ui.painter().circle_filled(
+                        egui::pos2(rect.max.x - 10.0, rect.center().y),
+                        2.5,
+                        crate::theme::accent(),
+                    );
+                }
+                if selected {
                     let rail = egui::Rect::from_min_size(
                         egui::pos2(rect.min.x + 1.0, rect.center().y - 8.0),
                         Vec2::new(2.0, 16.0),
                     );
                     ui.painter()
                         .rect_filled(rail, CornerRadius::same(1), crate::theme::accent());
-                } else if resp.hovered() {
-                    ui.painter()
-                        .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());
                 }
                 let badge = egui::Rect::from_min_size(
                     egui::pos2(rect.min.x + indent, rect.center().y - 9.5),
                     Vec2::new(48.0, 19.0),
                 );
                 paint_method_badge(ui, badge, *method);
-                let max_chars = (((rect.width() - indent - 62.0) / 6.4).max(6.0)) as usize;
+                let max_chars =
+                    (((rect.width() - indent - 62.0 - if *pinned { 16.0 } else { 0.0 }) / 6.4)
+                        .max(6.0)) as usize;
                 ui.painter().text(
                     egui::pos2(rect.min.x + indent + 54.0, rect.center().y),
                     Align2::LEFT_CENTER,
@@ -1103,6 +1134,19 @@ fn render_tree(
                 resp.context_menu(|ui| {
                     if ui.button("Open").clicked() {
                         actions.push(SideAction::OpenRequest(col_id.clone(), rid.clone()));
+                        ui.close();
+                    }
+                    let pin_label = if *pinned {
+                        "Unpin request"
+                    } else {
+                        "Pin request"
+                    };
+                    if ui.button(pin_label).clicked() {
+                        actions.push(SideAction::PinRequest(
+                            col_id.clone(),
+                            rid.clone(),
+                            !*pinned,
+                        ));
                         ui.close();
                     }
                     if ui.button("Examples").clicked() {

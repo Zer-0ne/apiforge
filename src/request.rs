@@ -208,7 +208,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
 fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
     ui.label(
         RichText::new(
-            "Query parameters are appended to the URL. Untick a row to keep it out of the request.",
+            "Query parameters are appended to the URL. Uncheck a row to leave it out of the request.",
         )
         .size(12.0)
         .color(crate::theme::text_faint()),

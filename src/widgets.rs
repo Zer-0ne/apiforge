@@ -31,7 +31,19 @@ pub fn brand_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     } else {
         (crate::theme::accent(), ink)
     };
-    ui.painter().rect_filled(rect, CornerRadius::same(8), fill);
+    let radius = CornerRadius::same(10);
+    ui.painter().rect_filled(
+        rect.translate(Vec2::new(0.0, 1.0)),
+        radius,
+        Color32::from_black_alpha(90),
+    );
+    ui.painter().rect_filled(rect, radius, fill);
+    if enabled {
+        let gloss =
+            egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x, rect.center().y + 1.0));
+        ui.painter()
+            .rect_filled(gloss, CornerRadius::same(10), tint(Color32::WHITE, 16));
+    }
     let pos = rect.center() - galley.size() / 2.0;
     ui.painter().galley(pos, galley, fg);
     pointer(ui, &resp, enabled);
@@ -67,7 +79,7 @@ pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     };
     ui.painter().rect(
         rect,
-        CornerRadius::same(8),
+        CornerRadius::same(10),
         fill,
         Stroke::new(1.0, stroke_c),
         StrokeKind::Inside,
@@ -88,7 +100,7 @@ pub fn ghost_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     if resp.hovered() && enabled {
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());
+            .rect_filled(rect, CornerRadius::same(8), crate::theme::bg_hover());
     }
     let fg = if !enabled {
         crate::theme::text_faint()
@@ -108,7 +120,7 @@ pub fn icon_button(ui: &mut Ui, glyph: &str, tooltip: &str) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(28.0, 28.0), Sense::click());
     if resp.hovered() {
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());
+            .rect_filled(rect, CornerRadius::same(8), crate::theme::bg_hover());
     }
     let fg = if resp.hovered() {
         Color32::WHITE
@@ -138,7 +150,7 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let size = Vec2::new(galley.size().x + 14.0, 20.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(6), tint(color, 26));
+        .rect_filled(rect, CornerRadius::same(7), tint(color, 26));
     let pos = rect.center() - galley.size() / 2.0;
     ui.painter().galley(pos, galley, color);
     resp
@@ -159,7 +171,7 @@ pub fn status_pill(ui: &mut Ui, status: u16, text: &str) -> Response {
     let size = Vec2::new(galley.size().x + 32.0, 24.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(7), tint(color, 28));
+        .rect_filled(rect, CornerRadius::same(8), tint(color, 28));
     dot(
         ui.painter(),
         egui::pos2(rect.min.x + 11.0, rect.center().y),
@@ -210,8 +222,8 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool) -> Response {
 
 /// Segmented control. Returns true when the selection changed.
 pub fn segmented(ui: &mut Ui, options: &[&str], selected: &mut usize) -> bool {
-    let font_active = FontId::new(12.0, semibold_family());
-    let font_idle = FontId::new(12.0, medium_family());
+    let font_active = FontId::new(12.5, semibold_family());
+    let font_idle = FontId::new(12.5, medium_family());
     let mut widths = Vec::new();
     for (i, opt) in options.iter().enumerate() {
         let font = if i == *selected {
@@ -228,7 +240,7 @@ pub fn segmented(ui: &mut Ui, options: &[&str], selected: &mut usize) -> bool {
     let (rect, _resp) = ui.allocate_exact_size(Vec2::new(total_w, 30.0), Sense::hover());
     ui.painter().rect(
         rect,
-        CornerRadius::same(9),
+        CornerRadius::same(10),
         crate::theme::bg_input(),
         Stroke::new(1.0, crate::theme::border()),
         StrokeKind::Inside,
@@ -245,11 +257,11 @@ pub fn segmented(ui: &mut Ui, options: &[&str], selected: &mut usize) -> bool {
         let resp = ui.interact(item_rect, id, Sense::click());
         if *selected == i {
             ui.painter()
-                .rect_filled(item_rect, CornerRadius::same(6), crate::theme::bg_hover());
+                .rect_filled(item_rect, CornerRadius::same(7), crate::theme::bg_hover());
         } else if resp.hovered() {
             ui.painter().rect_filled(
                 item_rect,
-                CornerRadius::same(6),
+                CornerRadius::same(7),
                 tint(crate::theme::bg_hover(), 120),
             );
         }
@@ -290,9 +302,9 @@ pub fn tab_button(
     accent: Color32,
 ) -> Response {
     let font = if active {
-        FontId::new(12.5, semibold_family())
+        FontId::new(13.0, semibold_family())
     } else {
-        FontId::new(12.5, medium_family())
+        FontId::new(13.0, medium_family())
     };
     let count_text: Option<String> = count.filter(|c| *c > 0).map(|c| c.to_string());
     let count_font = FontId::new(10.5, semibold_family());
@@ -369,7 +381,7 @@ pub fn tab_button(
 pub fn section_label(ui: &mut Ui, text: &str) {
     ui.label(
         RichText::new(text)
-            .font(FontId::new(11.0, semibold_family()))
+            .font(FontId::new(11.5, semibold_family()))
             .color(crate::theme::text_faint()),
     );
 }
@@ -412,7 +424,7 @@ fn text_input_impl(
     let frame = egui::Frame::new()
         .fill(crate::theme::bg_input())
         .stroke(Stroke::new(1.0, crate::theme::border()))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(10, 7));
     let mut te = egui::TextEdit::singleline(value)
         .font(font)
@@ -430,7 +442,7 @@ fn text_input_impl(
     if response.has_focus() {
         ui.painter().rect_stroke(
             response.rect,
-            CornerRadius::same(8),
+            CornerRadius::same(10),
             Stroke::new(1.0, crate::theme::accent()),
             StrokeKind::Outside,
         );
@@ -444,7 +456,7 @@ pub fn code_editor(ui: &mut Ui, value: &mut String, hint: &str, rows: usize) -> 
     let frame = egui::Frame::new()
         .fill(crate::theme::bg_input())
         .stroke(Stroke::new(1.0, crate::theme::border()))
-        .corner_radius(CornerRadius::same(8))
+        .corner_radius(CornerRadius::same(10))
         .inner_margin(egui::Margin::symmetric(10, 9));
     let mut response: Option<Response> = None;
     ScrollArea::vertical()
@@ -465,7 +477,7 @@ pub fn code_editor(ui: &mut Ui, value: &mut String, hint: &str, rows: usize) -> 
             if resp.has_focus() {
                 ui.painter().rect_stroke(
                     resp.rect,
-                    CornerRadius::same(8),
+                    CornerRadius::same(10),
                     Stroke::new(1.0, crate::theme::accent()),
                     StrokeKind::Outside,
                 );
@@ -497,7 +509,7 @@ pub fn kv_editor(
             egui::Frame::new()
                 .fill(crate::theme::bg_card())
                 .stroke(Stroke::new(1.0, crate::theme::border()))
-                .corner_radius(CornerRadius::same(7))
+                .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::symmetric(8, 6))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -570,7 +582,7 @@ pub fn kv_editor(
                 )
                 .fill(Color32::TRANSPARENT)
                 .stroke(Stroke::new(1.0, crate::theme::border()))
-                .corner_radius(CornerRadius::same(7))
+                .corner_radius(CornerRadius::same(8))
                 .min_size(Vec2::new(104.0, 28.0)),
             )
             .clicked()
@@ -614,6 +626,11 @@ pub fn kv_editor(
     ui.add_space(2.0);
 
     for (i, row) in rows.iter_mut().enumerate() {
+        let row_rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(full_w, 30.0));
+        if ui.rect_contains_pointer(row_rect) {
+            ui.painter()
+                .rect_filled(row_rect, CornerRadius::same(6), crate::theme::bg_hover());
+        }
         ui.horizontal(|ui| {
             ui.add_space(4.0);
             let row_blank = row.key.trim().is_empty() && row.value.trim().is_empty();
@@ -632,9 +649,8 @@ pub fn kv_editor(
             let frame = || {
                 egui::Frame::new()
                     .fill(field_fill)
-                    .stroke(Stroke::new(1.0, crate::theme::border()))
-                    .corner_radius(CornerRadius::same(7))
-                    .inner_margin(egui::Margin::symmetric(9, 6))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(egui::Margin::symmetric(8, 5))
             };
             let key_resp = egui::TextEdit::singleline(&mut row.key)
                 .font(FontId::new(12.0, FontFamily::Monospace))
@@ -654,6 +670,13 @@ pub fn kv_editor(
                     row.enabled = true;
                 }
                 changed = true;
+            }
+            if key_resp.has_focus() {
+                ui.painter().hline(
+                    key_resp.rect.x_range(),
+                    key_resp.rect.max.y,
+                    Stroke::new(1.0, crate::theme::accent()),
+                );
             }
             let val_font = if mono_values {
                 FontId::new(12.0, FontFamily::Monospace)
@@ -675,6 +698,13 @@ pub fn kv_editor(
                 .response;
             if val_resp.changed() {
                 changed = true;
+            }
+            if val_resp.has_focus() {
+                ui.painter().hline(
+                    val_resp.rect.x_range(),
+                    val_resp.rect.max.y,
+                    Stroke::new(1.0, crate::theme::accent()),
+                );
             }
             if icon_button(ui, "×", "Remove row").clicked() {
                 delete = Some(i);
@@ -706,7 +736,7 @@ pub fn kv_editor(
             )
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.0, crate::theme::border()))
-            .corner_radius(CornerRadius::same(7))
+            .corner_radius(CornerRadius::same(8))
             .min_size(Vec2::new(104.0, 28.0)),
         )
         .clicked()
@@ -728,8 +758,8 @@ pub fn toggle_chip(ui: &mut Ui, label: &str, active: bool) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let (bg, fg, dot_c) = if active {
         (
-            tint(crate::theme::accent(), 34),
-            crate::theme::accent_hover(),
+            crate::theme::bg_hover(),
+            crate::theme::text(),
             crate::theme::accent(),
         )
     } else if resp.hovered() {
@@ -747,12 +777,12 @@ pub fn toggle_chip(ui: &mut Ui, label: &str, active: bool) -> Response {
     };
     ui.painter().rect(
         rect,
-        CornerRadius::same(7),
+        CornerRadius::same(8),
         bg,
         Stroke::new(
             1.0,
             if active {
-                tint(crate::theme::accent(), 90)
+                crate::theme::border_strong()
             } else {
                 crate::theme::border()
             },
@@ -1612,7 +1642,7 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
             )
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.0, crate::theme::border()))
-            .corner_radius(CornerRadius::same(7))
+            .corner_radius(CornerRadius::same(8))
             .min_size(Vec2::new(104.0, 28.0)),
         )
         .clicked()

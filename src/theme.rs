@@ -54,10 +54,10 @@ impl Palette {
             accent_hover: Color32::from_rgb(0xFF, 0x93, 0x3D),
             accent_pressed: Color32::from_rgb(0xE0, 0x63, 0x0A),
             accent_soft: Color32::from_rgb(0x24, 0x17, 0x0D),
-            ok: Color32::from_rgb(0x2F, 0xBF, 0x71),
+            ok: Color32::from_rgb(0x3D, 0xD6, 0x8C),
             warn: Color32::from_rgb(0xF5, 0xA5, 0x24),
             err: Color32::from_rgb(0xF0, 0x59, 0x6B),
-            info: Color32::from_rgb(0x4C, 0x9A, 0xFF),
+            info: Color32::from_rgb(0x58, 0xA6, 0xFF),
             purple: Color32::from_rgb(0xA7, 0x8B, 0xFA),
             cyan: Color32::from_rgb(0x38, 0xBD, 0xF8),
         }
@@ -388,16 +388,16 @@ pub fn apply_prefs(ctx: &egui::Context, t: &apiforge::model::ThemeSettings) {
         style.text_styles.clear();
         style
             .text_styles
-            .insert(Small, FontId::new(11.0 * scale, medium_family()));
+            .insert(Small, FontId::new(11.5 * scale, medium_family()));
         style
             .text_styles
-            .insert(Body, FontId::new(13.5 * scale, FontFamily::Proportional));
+            .insert(Body, FontId::new(14.0 * scale, FontFamily::Proportional));
         style
             .text_styles
-            .insert(Button, FontId::new(13.0 * scale, medium_family()));
+            .insert(Button, FontId::new(13.5 * scale, medium_family()));
         style
             .text_styles
-            .insert(Heading, FontId::new(19.0 * scale, semibold_family()));
+            .insert(Heading, FontId::new(20.0 * scale, semibold_family()));
         style
             .text_styles
             .insert(Monospace, FontId::new(12.5 * scale, FontFamily::Monospace));
