@@ -64,6 +64,14 @@ impl Method {
             Method::OPTIONS => "OPTIONS",
         }
     }
+
+    /// Parse an HTTP method name (case-insensitive); None for unknown verbs.
+    pub fn parse(s: &str) -> Option<Method> {
+        Method::ALL
+            .iter()
+            .copied()
+            .find(|m| m.as_str().eq_ignore_ascii_case(s.trim()))
+    }
 }
 
 impl std::fmt::Display for Method {
@@ -100,7 +108,7 @@ impl Kv {
     }
     pub fn blank() -> Self {
         Kv {
-            enabled: true,
+            enabled: false,
             key: String::new(),
             value: String::new(),
         }
@@ -216,11 +224,14 @@ pub enum Auth {
         token: String,
         #[serde(default)]
         token_secret: String,
-        /// "HMAC-SHA1" (default) or "PLAINTEXT".
+        /// "HMAC-SHA1" (default), "RSA-SHA1" or "PLAINTEXT".
         #[serde(default)]
         signature_method: String,
         #[serde(default)]
         realm: String,
+        /// PEM private key (PKCS#8 or PKCS#1 RSA) used for RSA-SHA1 signing.
+        #[serde(default)]
+        rsa_private_key_pem: String,
     },
     AwsSigV4 {
         #[serde(default)]
@@ -358,6 +369,7 @@ impl Auth {
                 token_secret: String::new(),
                 signature_method: "HMAC-SHA1".into(),
                 realm: String::new(),
+                rsa_private_key_pem: String::new(),
             },
             "edgegrid" => Auth::EdgeGrid {
                 client_token: String::new(),
@@ -778,6 +790,9 @@ pub struct SavedRequest {
     pub spec: RequestSpec,
     #[serde(default)]
     pub examples: Vec<Example>,
+    /// Pinned requests sort to the top of their collection tree.
+    #[serde(default)]
+    pub pinned: bool,
 }
 
 impl SavedRequest {
@@ -786,6 +801,7 @@ impl SavedRequest {
             id: new_id("req"),
             spec,
             examples: Vec::new(),
+            pinned: false,
         }
     }
 }
@@ -856,6 +872,10 @@ pub struct Collection {
     pub variables: Vec<Kv>,
     #[serde(default)]
     pub items: Vec<Node>,
+    /// Optional OpenAPI/Swagger document (JSON or YAML) for contract validation
+    /// and spec-driven mocks.
+    #[serde(default)]
+    pub openapi_spec: String,
 }
 
 impl Collection {
@@ -868,6 +888,7 @@ impl Collection {
             scripts: Scripts::default(),
             variables: Vec::new(),
             items: Vec::new(),
+            openapi_spec: String::new(),
         }
     }
 
@@ -1283,6 +1304,146 @@ pub struct Monitor {
     pub enabled: bool,
     #[serde(default)]
     pub runs: Vec<MonitorRun>,
+    /// Optional webhook URL POSTed with a JSON summary when a run fails.
+    #[serde(default)]
+    pub webhook_url: String,
+    /// Send a desktop notification on failures.
+    #[serde(default = "default_true")]
+    pub notify_desktop: bool,
+}
+
+impl Monitor {
+    pub fn new(
+        name: &str,
+        collection_id: &str,
+        folder_id: Option<String>,
+        interval_secs: u64,
+    ) -> Self {
+        Monitor {
+            id: new_id("mon"),
+            name: name.to_string(),
+            collection_id: collection_id.to_string(),
+            folder_id,
+            interval_secs,
+            enabled: false,
+            runs: Vec::new(),
+            webhook_url: String::new(),
+            notify_desktop: true,
+        }
+    }
+}
+
+/// User-tweakable appearance (presets + custom accent/background + density).
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct ThemeSettings {
+    /// "ember" (default), "midnight", "forest", "rose", "light".
+    #[serde(default = "default_theme_preset")]
+    pub preset: String,
+    /// Custom accent colour `#RRGGBB` (empty = preset accent).
+    #[serde(default)]
+    pub accent: String,
+    /// Custom base background `#RRGGBB` (empty = preset background).
+    #[serde(default)]
+    pub background: String,
+    /// UI font scale (0.75–1.6).
+    #[serde(default = "default_one_f32")]
+    pub font_scale: f32,
+    /// Compact spacing/density.
+    #[serde(default)]
+    pub compact: bool,
+}
+
+fn default_theme_preset() -> String {
+    "ember".into()
+}
+
+fn default_one_f32() -> f32 {
+    1.0
+}
+
+impl Default for ThemeSettings {
+    fn default() -> Self {
+        ThemeSettings {
+            preset: default_theme_preset(),
+            accent: String::new(),
+            background: String::new(),
+            font_scale: 1.0,
+            compact: false,
+        }
+    }
+}
+
+/// Customisable keyboard shortcuts (egui accelerator syntax, e.g. "ctrl+shift+k").
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct ShortcutSettings {
+    #[serde(default = "sc_ctrl_enter")]
+    pub send: String,
+    #[serde(default = "sc_ctrl_s")]
+    pub save: String,
+    #[serde(default = "sc_ctrl_n")]
+    pub new_tab: String,
+    #[serde(default = "sc_ctrl_w")]
+    pub close_tab: String,
+    #[serde(default = "sc_ctrl_k")]
+    pub command_palette: String,
+    #[serde(default = "sc_ctrl_shift_f")]
+    pub global_search: String,
+    #[serde(default = "sc_ctrl_shift_p")]
+    pub pin_tab: String,
+    #[serde(default = "sc_ctrl_comma")]
+    pub settings: String,
+    #[serde(default = "sc_ctrl_shift_t")]
+    pub reopen_tab: String,
+    #[serde(default = "sc_ctrl_p")]
+    pub quick_open: String,
+}
+
+fn sc_ctrl_enter() -> String {
+    "ctrl+enter".into()
+}
+fn sc_ctrl_s() -> String {
+    "ctrl+s".into()
+}
+fn sc_ctrl_n() -> String {
+    "ctrl+n".into()
+}
+fn sc_ctrl_w() -> String {
+    "ctrl+w".into()
+}
+fn sc_ctrl_k() -> String {
+    "ctrl+k".into()
+}
+fn sc_ctrl_shift_f() -> String {
+    "ctrl+shift+f".into()
+}
+fn sc_ctrl_shift_p() -> String {
+    "ctrl+shift+p".into()
+}
+fn sc_ctrl_comma() -> String {
+    "ctrl+,".into()
+}
+fn sc_ctrl_shift_t() -> String {
+    "ctrl+shift+t".into()
+}
+fn sc_ctrl_p() -> String {
+    "ctrl+p".into()
+}
+
+impl Default for ShortcutSettings {
+    fn default() -> Self {
+        ShortcutSettings {
+            send: sc_ctrl_enter(),
+            save: sc_ctrl_s(),
+            new_tab: sc_ctrl_n(),
+            close_tab: sc_ctrl_w(),
+            command_palette: sc_ctrl_k(),
+            global_search: sc_ctrl_shift_f(),
+            pin_tab: sc_ctrl_shift_p(),
+            settings: sc_ctrl_comma(),
+            reopen_tab: sc_ctrl_shift_t(),
+            quick_open: sc_ctrl_p(),
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
@@ -1308,6 +1469,36 @@ pub struct Settings {
     /// being buffered in memory. 0 disables streaming (never stream).
     #[serde(default = "default_stream_threshold_bytes")]
     pub stream_threshold_bytes: u64,
+    /// Send `https://` requests over HTTP/3 (QUIC) instead of HTTP/1.1.
+    #[serde(default)]
+    pub http3: bool,
+    /// Force HTTP/2 (prior knowledge for http://, ALPN h2 for https://).
+    #[serde(default)]
+    pub http2_prior_knowledge: bool,
+    /// Auto-lock the secret vault after this many seconds (0 = never).
+    #[serde(default)]
+    pub vault_auto_lock_secs: u64,
+    /// Enabled plugin names (JS files under `<data dir>/plugins/`).
+    #[serde(default)]
+    pub plugins: Vec<String>,
+    /// Appearance: presets + custom accent/background/density.
+    #[serde(default)]
+    pub theme: ThemeSettings,
+    /// Customisable keyboard shortcuts.
+    #[serde(default)]
+    pub shortcuts: ShortcutSettings,
+    /// Keep history entries for this many days (0 = keep by count only).
+    #[serde(default)]
+    pub keep_history_days: u32,
+    /// Show the resolved absolute URL as a tooltip over the URL field.
+    #[serde(default = "default_true")]
+    pub show_url_tooltip: bool,
+    /// Number of times the HTTP client retries 502/503/504 and connection errors.
+    #[serde(default)]
+    pub retry_count: u32,
+    /// Delay between retries, in milliseconds.
+    #[serde(default = "default_retry_delay")]
+    pub retry_delay_ms: u64,
 }
 
 pub const DEFAULT_STREAM_THRESHOLD_BYTES: u64 = 10 * 1024 * 1024;
@@ -1329,8 +1520,22 @@ impl Default for Settings {
             client_key_path: String::new(),
             ca_cert_path: String::new(),
             stream_threshold_bytes: DEFAULT_STREAM_THRESHOLD_BYTES,
+            http3: false,
+            http2_prior_knowledge: false,
+            vault_auto_lock_secs: 0,
+            plugins: Vec::new(),
+            theme: ThemeSettings::default(),
+            shortcuts: ShortcutSettings::default(),
+            keep_history_days: 0,
+            show_url_tooltip: true,
+            retry_count: 0,
+            retry_delay_ms: 500,
         }
     }
+}
+
+fn default_retry_delay() -> u64 {
+    500
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
@@ -1353,6 +1558,27 @@ pub struct Store {
     pub monitors: Vec<Monitor>,
     #[serde(default)]
     pub settings: Settings,
+    /// Saved golden (contract) responses keyed by request id (or `tab:<id>`).
+    #[serde(default)]
+    pub goldens: BTreeMap<String, GoldenResponse>,
+    /// Unlocked vault secrets (never serialised to disk or exports).
+    #[serde(skip)]
+    pub vault: BTreeMap<String, String>,
+    /// Multi-step request flows (chaining / extraction / conditions / retries).
+    #[serde(default)]
+    pub flows: Vec<crate::flow::Flow>,
+}
+
+/// Golden contract snapshot saved for a request.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct GoldenResponse {
+    pub status: u16,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub saved_at: u64,
+    #[serde(default)]
+    pub content_type: Option<String>,
 }
 
 pub const STORE_VERSION: u32 = 3;
@@ -1524,6 +1750,7 @@ fn migrate_v1(old: V1Store) -> Store {
                         id: r.id,
                         spec,
                         examples: Vec::new(),
+                        pinned: false,
                     })
                 })
                 .collect();
@@ -1553,6 +1780,9 @@ fn migrate_v1(old: V1Store) -> Store {
         cookies: Vec::new(),
         monitors: Vec::new(),
         settings: old.settings,
+        goldens: BTreeMap::new(),
+        vault: BTreeMap::new(),
+        flows: Vec::new(),
     };
     store.normalize();
     store
@@ -1709,6 +1939,9 @@ impl Store {
             cookies: Vec::new(),
             monitors: Vec::new(),
             settings: Settings::default(),
+            goldens: BTreeMap::new(),
+            vault: BTreeMap::new(),
+            flows: Vec::new(),
         }
     }
 
@@ -1756,8 +1989,53 @@ impl Store {
 
     pub fn push_history(&mut self, item: HistoryItem) {
         self.history.insert(0, item);
-        let limit = self.settings.history_limit.max(1);
+        let mut limit = self.settings.history_limit.max(1);
+        if self.settings.keep_history_days > 0 {
+            let cutoff =
+                crate::model::now_millis() - self.settings.keep_history_days as i64 * 86_400_000;
+            self.history.retain(|h| h.at >= cutoff);
+        }
+        if self.settings.history_limit == 0 {
+            limit = self.history.len();
+        }
         self.history.truncate(limit);
+    }
+
+    /// Disk space used by this store's data directory (store, vault, downloads).
+    pub fn data_dir_usage(&self) -> (u64, usize) {
+        fn walk(dir: &std::path::Path, bytes: &mut u64, files: &mut usize) {
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, bytes, files);
+                } else if let Ok(m) = e.metadata() {
+                    *bytes += m.len();
+                    *files += 1;
+                }
+            }
+        }
+        let mut bytes = 0;
+        let mut files = 0;
+        walk(&crate::model::data_dir(), &mut bytes, &mut files);
+        (bytes, files)
+    }
+
+    /// Remove response files saved under `<data dir>/downloads/`.
+    pub fn clear_downloads(&self) -> std::io::Result<usize> {
+        let dir = crate::model::data_dir().join("downloads");
+        let mut removed = 0;
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_file() && std::fs::remove_file(&p).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+        Ok(removed)
     }
 
     pub fn active_vars(&self) -> Vec<(String, String)> {
@@ -1789,6 +2067,8 @@ impl Store {
             .filter(|v| v.enabled && !v.key.trim().is_empty())
             .map(|v| (v.key.trim().to_string(), v.value.clone()))
             .collect();
+        bag.vault = self.vault.clone();
+        bag.env_name = self.active_env.clone();
         bag
     }
 
@@ -1965,6 +2245,10 @@ pub struct VarBag {
     pub environment: BTreeMap<String, String>,
     pub collection: BTreeMap<String, String>,
     pub globals: BTreeMap<String, String>,
+    /// Unlocked vault secrets, referenced as `{{vault:NAME}}` (default `vault` scope).
+    pub vault: BTreeMap<String, String>,
+    /// Active environment name, used for environment-scoped vault keys (`env/NAME`).
+    pub env_name: Option<String>,
 }
 
 impl VarBag {
@@ -1975,6 +2259,7 @@ impl VarBag {
             "environment" => Some(&self.environment),
             "collection" => Some(&self.collection),
             "global" | "globals" => Some(&self.globals),
+            "vault" => Some(&self.vault),
             _ => None,
         }
     }
@@ -1992,6 +2277,23 @@ impl VarBag {
 
     pub fn lookup(&self, key: &str) -> Option<&str> {
         let key = key.trim();
+        if let Some(name) = key.strip_prefix("vault:") {
+            let name = name.trim();
+            // Environment-scoped secrets (`<Env>/<NAME>`) win over global ones.
+            if let Some(env) = &self.env_name {
+                if let Some(v) = self.vault.get(&format!("{env}/{name}")) {
+                    return Some(v.as_str());
+                }
+                if let Some(v) = self.vault.get(&format!(
+                    "{}/{}",
+                    env.to_ascii_lowercase(),
+                    name.to_ascii_lowercase()
+                )) {
+                    return Some(v.as_str());
+                }
+            }
+            return self.vault.get(name).map(|s| s.as_str());
+        }
         self.local
             .get(key)
             .or_else(|| self.data.get(key))
@@ -2469,5 +2771,40 @@ mod tests {
         let asap_defaults: Auth = serde_json::from_str(r#"{"type":"asap"}"#).unwrap();
         assert_eq!(asap_defaults, Auth::from_type_key("asap"));
         assert!(asap.is_configured());
+    }
+
+    #[test]
+    fn vault_secrets_resolve_and_are_never_serialized() {
+        let mut store = Store::default();
+        store.vault.insert("api_key".into(), "sk-secret-123".into());
+        let mut bag = store.var_bag_for(None);
+        assert_eq!(
+            bag.resolve("Bearer {{vault:api_key}}"),
+            "Bearer sk-secret-123"
+        );
+        assert_eq!(bag.lookup("vault:api_key"), Some("sk-secret-123"));
+        assert_eq!(bag.resolve("{{vault:missing}}"), "{{vault:missing}}");
+        // A vault scope import keeps the secrets in the bag.
+        bag.vault.insert("db".into(), "pw".into());
+        assert_eq!(bag.resolve("{{vault:db}}"), "pw");
+
+        let json = serde_json::to_string(&store).unwrap();
+        assert!(!json.contains("sk-secret-123"), "{json}");
+        assert!(!json.contains("\"vault\""), "{json}");
+
+        // Goldens persist in the store and roundtrip.
+        store.goldens.insert(
+            "req_x".into(),
+            GoldenResponse {
+                status: 200,
+                body: "{\"a\":1}".into(),
+                saved_at: 5,
+                content_type: Some("application/json".into()),
+            },
+        );
+        let json2 = serde_json::to_string(&store).unwrap();
+        let back: Store = serde_json::from_str(&json2).unwrap();
+        assert_eq!(back.goldens.get("req_x").unwrap().body, "{\"a\":1}");
+        assert!(back.vault.is_empty());
     }
 }

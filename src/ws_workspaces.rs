@@ -93,8 +93,13 @@ pub struct WorkspaceBundle {
 /// Build the portable workspace bundle: pretty JSON + a base64 share link
 /// (`apiforge://share/workspace/<base64(compact json)>`).
 pub fn build_bundle_json(name: &str, store: &Store) -> Result<(String, String), String> {
-    let store_val = serde_json::to_value(store)
+    let mut store_val = serde_json::to_value(store)
         .map_err(|e| format!("Could not serialise the workspace: {e}"))?;
+    // Secrets unlocked from the vault are never serialised with the store, and
+    // any literal copies typed elsewhere are replaced with {{vault:NAME}}.
+    if !store.vault.is_empty() {
+        apiforge::vault::redact_json(&mut store_val, &store.vault);
+    }
     let exported_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -364,7 +369,9 @@ impl ApiForge {
         &mut self,
         relays_text: &str,
         encrypt_to: &str,
+        expires_at: &str,
     ) -> Result<String, String> {
+        let expiration = parse_nip40_expiration(expires_at, now_unix_secs())?;
         if self.store_dirty {
             let _ = self.store.save(&self.store_path);
             self.store_dirty = false;
@@ -378,13 +385,7 @@ impl ApiForge {
         let identity = data_dir().join("nostr_identity.json");
         let keys = apiforge::nostr::load_or_create_identity(&identity)?;
         let recipient = encrypt_to.trim().to_ascii_lowercase();
-        let mut tags = vec![
-            vec!["d".to_string(), format!("apiforge:{}", name)],
-            vec!["t".to_string(), "apiforge".to_string()],
-            vec!["name".to_string(), name.clone()],
-            vec!["format".to_string(), BUNDLE_FORMAT.to_string()],
-            vec!["client".to_string(), "apiforge".to_string()],
-        ];
+        let mut tags = workspace_nostr_tags(&name, expiration);
         let content = if recipient.is_empty() {
             compact
         } else {
@@ -714,6 +715,44 @@ impl ApiForge {
 
 /// Resolve a Nostr share link to `(event_id_hex, relays)`, falling back to the
 /// default public relays when neither the link nor a `nevent` supplies hints.
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Kind-30078 tags for a workspace bundle; `expiration` adds the NIP-40 tag.
+pub(crate) fn workspace_nostr_tags(name: &str, expiration: Option<u64>) -> Vec<Vec<String>> {
+    let mut tags = vec![
+        vec!["d".to_string(), format!("apiforge:{}", name)],
+        vec!["t".to_string(), "apiforge".to_string()],
+        vec!["name".to_string(), name.to_string()],
+        vec!["format".to_string(), BUNDLE_FORMAT.to_string()],
+        vec!["client".to_string(), "apiforge".to_string()],
+    ];
+    if let Some(ts) = expiration {
+        tags.push(vec!["expiration".to_string(), ts.to_string()]);
+    }
+    tags
+}
+
+/// Parse the Share modal's optional NIP-40 expiration field: empty → `None`,
+/// otherwise a future Unix timestamp in seconds (added as an `["expiration", ts]` tag).
+pub(crate) fn parse_nip40_expiration(input: &str, now: u64) -> Result<Option<u64>, String> {
+    let t = input.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let ts: u64 = t
+        .parse()
+        .map_err(|_| "NIP-40 expiration must be a Unix timestamp in seconds".to_string())?;
+    if ts <= now {
+        return Err("NIP-40 expiration must be in the future (Unix seconds)".into());
+    }
+    Ok(Some(ts))
+}
+
 fn resolve_nostr_link(link: &str) -> Result<(String, Vec<String>), String> {
     let (id, relays) = apiforge::nostr::parse_share_link(link)?;
     let relays = if relays.is_empty() {
@@ -761,6 +800,25 @@ mod bundle_tests {
     }
 
     #[test]
+    fn bundle_redacts_unlocked_vault_secrets() {
+        let mut store = Store::default();
+        store
+            .vault
+            .insert("api_key".into(), "sk_live_very_secret_999".into());
+        store
+            .globals
+            .push(Kv::new("Authorization", "Bearer sk_live_very_secret_999"));
+        let (json, link) = build_bundle_json("Secrets", &store).unwrap();
+        assert!(!json.contains("sk_live_very_secret_999"), "{json}");
+        assert!(json.contains("{{vault:api_key}}"), "{json}");
+        // Link payload is base64 of the same compact JSON — decode and verify.
+        let payload = link.strip_prefix("apiforge://share/workspace/").unwrap();
+        let decoded = String::from_utf8(apiforge::auth::base64_decode(payload).unwrap()).unwrap();
+        assert!(!decoded.contains("sk_live_very_secret_999"), "{decoded}");
+        assert!(decoded.contains("vault:api_key"), "{decoded}");
+    }
+
+    #[test]
     fn bundle_rejects_bad_input() {
         assert!(parse_bundle("").is_err());
         let e = parse_bundle("not json").unwrap_err();
@@ -785,6 +843,27 @@ mod bundle_tests {
 #[cfg(test)]
 mod nostr_link_tests {
     use super::*;
+
+    #[test]
+    fn nip40_expiration_parsing_and_tag() {
+        let now = 1_700_000_000u64;
+        assert_eq!(parse_nip40_expiration("", now).unwrap(), None);
+        assert_eq!(parse_nip40_expiration("   ", now).unwrap(), None);
+        assert_eq!(
+            parse_nip40_expiration("1800000000", now).unwrap(),
+            Some(1_800_000_000)
+        );
+        assert!(parse_nip40_expiration("soon", now).is_err());
+        assert!(parse_nip40_expiration("1700000000", now).is_err());
+        assert!(parse_nip40_expiration("-5", now).is_err());
+        let tags = workspace_nostr_tags("demo", Some(1_800_000_000));
+        assert!(tags
+            .iter()
+            .any(|t| t.len() == 2 && t[0] == "expiration" && t[1] == "1800000000"));
+        assert!(workspace_nostr_tags("demo", None)
+            .iter()
+            .all(|t| t[0] != "expiration"));
+    }
 
     #[test]
     fn share_link_parse_legacy_nevent_and_default_relays() {

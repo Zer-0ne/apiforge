@@ -521,6 +521,50 @@ async fn fetch_schema_async(
 /// Compile `.proto` source text locally (protox/prost) into descriptors and build a
 /// schema bound to `target` — used when the server does not expose reflection.
 pub fn fetch_schema_from_proto(target: &str, proto_source: &str) -> Result<GrpcSchema, String> {
+    fetch_schema_from_proto_with_includes(target, proto_source, "")
+}
+
+/// Split an include-dirs string. `;` always separates; `:` separates too,
+/// except that on Windows a single-letter segment before a `\` or `/` (or at
+/// the end) is a drive prefix, so `C:\protos;D:/more` stays two dirs and
+/// `C:\protos` stays one.
+pub fn parse_proto_includes(list: &str) -> Vec<std::path::PathBuf> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let chars: Vec<char> = list.chars().collect();
+    for (i, ch) in chars.iter().enumerate() {
+        if *ch == ';' {
+            parts.push(std::mem::take(&mut cur));
+            continue;
+        }
+        if *ch == ':' {
+            let drive = cfg!(windows)
+                && cur.trim().chars().count() == 1
+                && cur.trim().chars().all(|c| c.is_ascii_alphabetic())
+                && matches!(chars.get(i + 1), Some('\\') | Some('/'));
+            if !drive {
+                parts.push(std::mem::take(&mut cur));
+                continue;
+            }
+        }
+        cur.push(*ch);
+    }
+    parts.push(cur);
+    parts
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .collect()
+}
+
+/// Like `fetch_schema_from_proto`, but resolves `import "..."` statements from
+/// the given include directories (in addition to the pasted file's temp dir).
+pub fn fetch_schema_from_proto_with_includes(
+    target: &str,
+    proto_source: &str,
+    includes: &str,
+) -> Result<GrpcSchema, String> {
     if proto_source.trim().is_empty() {
         return Err("Paste .proto source first".into());
     }
@@ -533,7 +577,21 @@ pub fn fetch_schema_from_proto(target: &str, proto_source: &str) -> Result<GrpcS
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create temp dir: {e}"))?;
     let file = dir.join("input.proto");
     std::fs::write(&file, proto_source).map_err(|e| format!("Could not write proto file: {e}"))?;
-    let compiled = protox::compile([&file], [&dir]);
+    let user_includes = parse_proto_includes(includes);
+    for inc in &user_includes {
+        if !inc.is_dir() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return Err(format!(
+                "Proto include dir does not exist: {}",
+                inc.display()
+            ));
+        }
+    }
+    let compiled = {
+        let mut incs: Vec<&std::path::Path> = vec![dir.as_path()];
+        incs.extend(user_includes.iter().map(std::path::PathBuf::as_path));
+        protox::compile([&file], incs)
+    };
     let _ = std::fs::remove_dir_all(&dir);
     let fds = compiled.map_err(|e| format!("Proto compile failed:\n{e}"))?;
     let bytes = fds.encode_to_vec();
@@ -908,5 +966,61 @@ message Msg {
         assert!(err.contains("no services"), "{err}");
         let bad = "syntax = \"proto3\"; service S { rpc M (Missing) returns (Missing); }";
         assert!(fetch_schema_from_proto("http://x", bad).is_err());
+    }
+
+    #[test]
+    fn proto_imports_resolve_from_include_dirs() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!(
+            "apiforge-proto-inc-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        let shared = root.join("common");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(
+            shared.join("types.proto"),
+            "syntax = \"proto3\";\npackage common;\nmessage Item { string id = 1; }\n",
+        )
+        .unwrap();
+        let main = r#"syntax = "proto3";
+package demo;
+import "common/types.proto";
+service Svc { rpc Get (common.Item) returns (common.Item); }
+"#;
+        let inc = root.to_string_lossy().to_string();
+        let sch = fetch_schema_from_proto_with_includes("http://localhost:50051", main, &inc)
+            .expect("imported proto should compile");
+        assert_eq!(sch.services, vec!["demo.Svc".to_string()]);
+        assert_eq!(sch.methods[0].name, "Get");
+        assert_eq!(sch.methods[0].input_type, "common.Item");
+        // Multiple dirs separated by ':' are all searched; ';' also accepted.
+        let inc2 = format!("{}:{}", root.display(), shared.display());
+        assert!(fetch_schema_from_proto_with_includes("http://x", main, &inc2).is_ok());
+        assert_eq!(parse_proto_includes(" /a : /b ; /c ").len(), 3);
+        #[cfg(windows)]
+        {
+            let win = parse_proto_includes(r"C:\protos;D:/more;E:\");
+            assert_eq!(win.len(), 3, "{win:?}");
+            assert_eq!(win[0], std::path::PathBuf::from(r"C:\protos"));
+        }
+        #[cfg(not(windows))]
+        assert_eq!(parse_proto_includes("/a:/b").len(), 2);
+        // Missing include dir → clear error; missing import → compile error.
+        let err =
+            match fetch_schema_from_proto_with_includes("http://x", main, "/definitely/not/here") {
+                Ok(_) => panic!("missing include dir should fail"),
+                Err(e) => e,
+            };
+        assert!(err.contains("include dir"), "{err}");
+        let err2 = match fetch_schema_from_proto_with_includes("http://x", main, "") {
+            Ok(_) => panic!("missing import should fail"),
+            Err(e) => e,
+        };
+        assert!(err2.contains("compile failed"), "{err2}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -22,16 +22,18 @@ import argparse
 import ctypes
 import csv
 import datetime as _dt
+import json
 import os
 import re
 import shutil
-import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -240,6 +242,13 @@ class X:
         X11.XSync(self.dpy, 0)
         time.sleep(settle)
 
+    def type_local_url(self, url):
+        symbols = {":": ("semicolon", ("shift",)), "/": ("slash", ()),
+                   ".": ("period", ())}
+        for char in url:
+            name, mods = symbols.get(char, (char, ()))
+            self.key(name, mods, settle=0)
+
     # -- screenshot ---------------------------------------------------------
     def grab(self):
         """Return (width, height, rgb_bytes) for the whole root window."""
@@ -259,15 +268,8 @@ class X:
             rgb = bytearray(w * h * 3)
             # Typical 32bpp little-endian Xvfb layout: B,G,R,X
             if bpp == 32 and img.byte_order == 0 and rm == 0xFF0000 and gm == 0xFF00 and bm == 0xFF:
-                out = rgb
-                for row in range(h):
-                    base = row * bpl
-                    for x in range(w):
-                        p = base + x * 4
-                        o = (row * w + x) * 3
-                        out[o] = raw[p + 2]
-                        out[o + 1] = raw[p + 1]
-                        out[o + 2] = raw[p]
+                for channel in range(3):
+                    rgb[channel::3] = raw[2 - channel::4]
             else:
                 # Generic fallback: honour masks per pixel.
                 def shift(mask):
@@ -323,13 +325,19 @@ def write_png_stdlib(path, w, h, rgb):
 class OCR:
     """One OCR snapshot: words with root-window coordinates + normalized text."""
 
-    def __init__(self, words, text, png_path, tsv_path):
+    def __init__(self, words, text, png_path, tsv_path, fallback=None):
         self.words = words
         self.text = text
         self.png_path = png_path
         self.tsv_path = tsv_path
         self.norm = normalize(text)
         self.compact = compact(text)
+        self.fallback = fallback
+
+    def retry(self):
+        if callable(self.fallback):
+            self.fallback = self.fallback()
+        return self.fallback
 
     def find(self, needle, exact=False, ymin=None, ymax=None, xmin=None, xmax=None, nth=0):
         n = normalize(needle)
@@ -354,11 +362,15 @@ class OCR:
                 continue
             hits.append(w)
         if len(hits) <= nth:
-            return None
+            other = self.retry()
+            return other.find(needle, exact, ymin, ymax, xmin, xmax, nth) if other else None
         return hits[nth]
 
     def has(self, phrase):
-        return (normalize(phrase) in self.norm) or (compact(phrase) in self.compact)
+        if normalize(phrase) in self.norm or compact(phrase) in self.compact:
+            return True
+        other = self.retry()
+        return other is not None and other.has(phrase)
 
     def missing(self, phrases):
         return [p for p in phrases if not self.has(p)]
@@ -401,28 +413,74 @@ def parse_tsv(path, scale=1.0):
     return words
 
 
-def ocr_image(png_path, tsv_base, scale=1.0, psm=11):
+def ocr_image(png_path, tsv_base, scale=2.0, psm=11, threshold=False):
     """Run tesseract on png_path; returns OCR snapshot."""
     if HAVE_PIL:
         im = Image.open(png_path).convert("RGB")
-        gray = ImageOps.grayscale(im)
-        inv = ImageOps.invert(gray)
+        # The blue channel separates white text from orange buttons.
+        gray = im.getchannel("B") if threshold else ImageOps.grayscale(im)
+        inv = ImageOps.autocontrast(ImageOps.invert(gray))
         if scale != 1.0:
             inv = inv.resize((int(inv.width * scale), int(inv.height * scale)), Image.LANCZOS)
+        if threshold:
+            inv = inv.point(lambda p: 255 if p >= 160 else 0)
         prep = f"{tsv_base}.ocr.png"
         inv.save(prep)
         src = prep
     else:
         src = png_path
+        scale = 1.0
     tsv = f"{tsv_base}.tsv"
     txt = f"{tsv_base}.txt"
     subprocess.run(
         ["tesseract", src, tsv_base, "--psm", str(psm), "tsv", "txt"],
         check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"}, timeout=15,
     )
     words = parse_tsv(tsv, scale=scale)
     text = Path(txt).read_text(encoding="utf-8", errors="replace") if Path(txt).exists() else ""
-    return OCR(words, text, png_path, tsv)
+    fallback = None
+    if psm == 11:
+        fallback = lambda: ocr_image(png_path, f"{tsv_base}-fallback", scale, 6, True)
+    return OCR(words, text, png_path, tsv, fallback)
+
+
+def stable_frame(grab, timeout=5.0):
+    """Wait for two equal frames; fail visibly instead of OCRing an animation."""
+    deadline = time.monotonic() + timeout
+    previous = None
+    while time.monotonic() < deadline:
+        time.sleep(0.2)
+        frame = grab()
+        if frame == previous:
+            return frame
+        previous = frame
+    raise RuntimeError("UI did not settle within 5s")
+
+
+class LocalResponse(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"ok":true}'
+        content_type = "application/json"
+        if self.path == "/wsdl":
+            port = self.server.server_port
+            body = f"""<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"
+                xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" targetNamespace="urn:qa">
+              <portType name="QA"><operation name="Ping"><input message="PingIn"/></operation></portType>
+              <service name="QA"><port name="QA"><soap:address location="http://127.0.0.1:{port}/"/>
+              </port></service>
+            </definitions>""".encode()
+            content_type = "text/xml"
+        else:
+            self.server.requests_seen += 1
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -460,6 +518,7 @@ class Harness:
         self.ocr_cache = {}
         self._last = None  # last (png_path, ocr)
         self.live = None  # most recent OCR for the current screen state
+        self.server = None
 
     # -- process management -------------------------------------------------
     def start_display(self):
@@ -485,7 +544,25 @@ class Harness:
             raise RuntimeError(f"Xvfb failed to start on {self.display}")
 
     def start_app(self):
+        # Keep runner QA offline and independent of the shipped sample endpoints.
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), LocalResponse)
+        self.server.requests_seen = 0
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{self.server.server_port}/"
+        store = {
+            "version": 3,
+            "collections": [{"id": "qa", "name": "Getting started", "items": [
+                {"kind": "request", "data": {
+                    "id": "qa-get", "name": "Get a post", "url": url,
+                    "auth": {"type": "none"},
+                }},
+            ]}],
+            "environments": [{"id": "qa-env", "name": "Local"}],
+            "active_env": "Local",
+        }
+        Path(self.home_dir, "store.json").write_text(json.dumps(store), encoding="utf-8")
         env = dict(os.environ)
+        env.pop("WAYLAND_DISPLAY", None)
         env["DISPLAY"] = self.display
         env["APIFORGE_HOME"] = self.home_dir
         env["LIBGL_ALWAYS_SOFTWARE"] = "1"
@@ -536,6 +613,10 @@ class Harness:
                     self.xvfb.wait(timeout=2)
                 except Exception:
                     pass
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
         shutil.rmtree(self.home_dir, ignore_errors=True)
 
     # -- screenshot / OCR ---------------------------------------------------
@@ -547,12 +628,12 @@ class Harness:
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", tag)[:60]
         png = self.art_root / f"{self.step_no:02d}-{safe}.png"
         base = self.art_root / f"{self.step_no:02d}-{safe}"
-        w, h, rgb = self.x.grab()
+        w, h, rgb = stable_frame(self.x.grab)
         if HAVE_PIL:
             Image.frombytes("RGB", (w, h), rgb).save(png)
         else:
             write_png_stdlib(png, w, h, rgb)
-        ocr = ocr_image(str(png), str(base), scale=1.0)
+        ocr = ocr_image(str(png), str(base))
         self.ocr_cache[tag] = ocr
         self._last = (png, ocr)
         self.live = ocr
@@ -562,8 +643,7 @@ class Harness:
         self.live = None
 
     def click_xy(self, x, y):
-        ox, oy = self.x.offset
-        self.x.click(ox + x, oy + y)
+        self.x.click(x, y)
         self.invalidate()
 
     def click_word(self, needle, exact=False, ymin=None, ymax=None, xmin=None, xmax=None,
@@ -585,11 +665,14 @@ class Harness:
         # click the empty bottom-left corner of the sidebar as a safe backdrop
         # target; it never overlaps an interactive control.
         ox, oy = self.x.offset
-        self.x.click(ox + 6, oy + 894, settle=0.35)
+        self.x.click(ox + 6, oy + self.x.size[1] - 6, settle=0.35)
         self.invalidate()
 
     # -- step recording -----------------------------------------------------
     def record(self, name, status, detail="", artifacts=()):
+        if not artifacts and self._last:
+            png, ocr = self._last
+            artifacts = (png, ocr.tsv_path)
         self.results.append(StepResult(name, status, detail, artifacts))
         icon = {"PASS": "PASS", "FAIL": "FAIL", "SKIP": "SKIP"}[status]
         print(f"[{icon}] {name}" + (f" — {detail}" if detail else ""))
@@ -598,7 +681,9 @@ class Harness:
     def check(self, name, ocr, expect=(), forbid=()):
         missing = ocr.missing(expect)
         present_forbidden = [p for p in forbid if ocr.has(p)]
-        arts = [ocr.png_path, ocr.tsv_path, str(ocr.tsv_path).replace(".tsv", ".txt")]
+        arts = [ocr.png_path, ocr.tsv_path, Path(ocr.tsv_path).with_suffix(".txt")]
+        if isinstance(ocr.fallback, OCR):
+            arts.extend([ocr.fallback.tsv_path, Path(ocr.fallback.tsv_path).with_suffix(".txt")])
         if missing or present_forbidden:
             bits = []
             if missing:
@@ -631,7 +716,7 @@ class Harness:
             except Exception as e:  # noqa: BLE001
                 if attempt == attempts:
                     return self.record(name, "FAIL", f"exception: {e}")
-                time.sleep(0.3)
+            self.close_modal()
         return False
 
     # -- flows --------------------------------------------------------------
@@ -684,7 +769,7 @@ class Harness:
         self.check("auth: dropdown shows standard auth types", ocr, top_expect)
 
         # Scroll a little: OAuth 1.0 / AWS / Digest / JWT.
-        self.x.scroll(440, 430, 4)
+        self.x.scroll(440, 430, 2)
         ocr = self.snap("auth-dropdown-mid")
         mid_expect = ["OAuth 1.0 auth", "AWS Signature v4", "Digest auth", "JWT bearer"]
         self.check("auth: dropdown includes OAuth 1.0 / AWS v4 / Digest / JWT", ocr, mid_expect)
@@ -723,7 +808,11 @@ class Harness:
             time.sleep(0.5)
             ocr = self.snap("auth-asap")
             self.check("auth: selecting Atlassian ASAP shows its fields", ocr,
-                       ["Atlassian ASAP", "ISSUER", "KEY ID", "AUDIENCE", "PRIVATE KEY"])
+                       ["Atlassian ASAP", "ISSUER", "KEY ID", "AUDIENCE"])
+            self.x.scroll(1100, 420, 5)
+            ocr = self.snap("auth-asap-private-key")
+            self.check("auth: ASAP private key field visible after scrolling", ocr,
+                       ["PRIVATE KEY", "PKCS"])
         except Exception as e:  # noqa: BLE001
             self.record("auth: selecting Atlassian ASAP shows its fields", "FAIL", str(e))
 
@@ -735,11 +824,18 @@ class Harness:
             region={"ymin": 0, "ymax": 60},
         )
         if not opened:
+            self.close_modal()
             return
         # Start proxy
         try:
+            port = self.last_modal_ocr.find("8888", exact=True, ymin=350, xmin=300, xmax=700)
+            if not port:
+                raise RuntimeError("proxy port input not found")
+            self.click_xy(port["x"], port["y"])
+            self.x.key("a", ("ctrl",))
+            self.x.key("0")
             ocr = self.snap("probe", fresh=True)
-            start = ocr.find("Start", exact=True) or ocr.find("Start")
+            start = ocr.find("Start", exact=True)
             if not start:
                 raise RuntimeError("Start button not found")
             self.click_xy(start["x"], start["y"])
@@ -749,7 +845,7 @@ class Harness:
                             ["RUNNING", "127.0.0.1", "Stop", "PROXY"])
             if ok:
                 # Stop proxy
-                stop = ocr.find("Stop", exact=True) or ocr.find("Stop")
+                stop = ocr.find("Stop", exact=True)
                 if not stop:
                     self.record("proxy: Stop returns to idle and removes chip", "FAIL", "Stop button not found")
                     return
@@ -764,9 +860,9 @@ class Harness:
         self.close_modal()
         ocr = self.snap("proxy-closed")
         if ocr.has("Proxy interceptor"):
-            self.record("proxy: modal closes with Escape", "FAIL", "modal still visible")
+            self.record("proxy: modal closes via backdrop click", "FAIL", "modal still visible")
         else:
-            self.record("proxy: modal closes with Escape", "PASS")
+            self.record("proxy: modal closes via backdrop click", "PASS")
 
     def flow_share(self):
         # Open the workspace dropdown in the topbar and pick Share / Import.
@@ -796,9 +892,9 @@ class Harness:
         self.close_modal()
         ocr = self.snap("share-closed")
         if ocr.has("Share / Import workspace"):
-            self.record("share: modal closes with Escape", "FAIL", "modal still visible")
+            self.record("share: modal closes via backdrop click", "FAIL", "modal still visible")
         else:
-            self.record("share: modal closes with Escape", "PASS")
+            self.record("share: modal closes via backdrop click", "PASS")
 
     def flow_settings(self):
         opened = self.assert_open_modal(
@@ -818,9 +914,9 @@ class Harness:
             self.close_modal()
             ocr = self.snap("settings-closed")
             if ocr.has("Stream response body to disk above"):
-                self.record("settings: modal closes with Escape", "FAIL", "modal still visible")
+                self.record("settings: modal closes via backdrop click", "FAIL", "modal still visible")
             else:
-                self.record("settings: modal closes with Escape", "PASS")
+                self.record("settings: modal closes via backdrop click", "PASS")
 
     def flow_soap(self):
         opened = self.assert_open_modal(
@@ -830,25 +926,44 @@ class Harness:
             region={"ymin": 0, "ymax": 60},
         )
         if opened:
+            # Load a local WSDL to expose the security controls.
+            try:
+                ocr = self.last_modal_ocr
+                url = ocr.find("URL", exact=True, ymin=400, ymax=450, xmax=500)
+                if not url:
+                    raise RuntimeError("WSDL URL label not found")
+                self.click_xy(url["x"] + 55, url["y"])
+                self.x.key("a", ("ctrl",))
+                self.x.type_local_url(f"http://127.0.0.1:{self.server.server_port}/wsdl")
+                self.click_word("Load", exact=True, ymin=400, ymax=450, xmin=850)
+                ocr = self.snap("soap-wsdl")
+                self.check("soap: local WSDL exposes security controls", ocr,
+                           ["OPERATIONS", "Ping", "WS-Security UsernameToken"])
+            except Exception as e:
+                self.record("soap: local WSDL exposes security controls", "FAIL", str(e))
             self.close_modal()
             ocr = self.snap("soap-closed")
-            if ocr.has("SOAP / WSDL"):
-                self.record("soap: modal closes with Escape", "FAIL", "modal still visible")
-            else:
-                self.record("soap: modal closes with Escape", "PASS")
+            self.check("soap: modal closes via backdrop click", ocr, forbid=["SOAP / WSDL"])
+        else:
+            self.close_modal()
 
     def flow_runner(self):
         opened = self.assert_open_modal(
             "runner: modal opens from topbar",
             "Runner", "Collection runner",
-            ["Collection runner", "COLLECTION", "Iterations", "Run"],
+            ["Collection runner", "COLLECTION"],
             region={"ymin": 0, "ymax": 60},
         )
         if not opened:
+            self.close_modal()
             return
         try:
-            ocr = self.snap("probe", fresh=True)
-            run = ocr.find("Run", exact=True) or ocr.find("Run")
+            self.x.scroll(700, 455, 1)
+            ocr = self.snap("runner-options")
+            self.check("runner: iterations visible after scrolling", ocr, ["Iterations"])
+            self.x.scroll(700, 455, 5)
+            ocr = self.snap("runner-controls")
+            run = ocr.find("Run", exact=True, ymin=350, ymax=680, xmin=350, xmax=550)
             if not run:
                 raise RuntimeError("Run button not found")
             self.click_xy(run["x"], run["y"])
@@ -863,15 +978,18 @@ class Harness:
                     raise RuntimeError("app exited during runner run")
             self.check("runner: results report buttons visible after a run", ocr,
                        ["RESULTS", "Copy JSON report", "Copy CSV report", "requests"])
+            self.record("runner: request reached the local test server",
+                        "PASS" if self.server.requests_seen == 1 else "FAIL",
+                        f"{self.server.requests_seen} request(s) received")
         except Exception as e:  # noqa: BLE001
             self.record("runner: results report buttons visible after a run", "FAIL", str(e))
             return
         self.close_modal()
         ocr = self.snap("runner-closed")
         if ocr.has("Collection runner"):
-            self.record("runner: modal closes with Escape", "FAIL", "modal still visible")
+            self.record("runner: modal closes via backdrop click", "FAIL", "modal still visible")
         else:
-            self.record("runner: modal closes with Escape", "PASS")
+            self.record("runner: modal closes via backdrop click", "PASS")
 
     # -- main ---------------------------------------------------------------
     def run(self):
@@ -887,9 +1005,9 @@ class Harness:
         print(f"Binary:   {self.bin}")
         print(f"Display:  {self.display}")
         print(f"Artifacts:{self.art_root}")
-        self.start_display()
-        self.start_app()
         try:
+            self.start_display()
+            self.start_app()
             flows = [
                 ("startup", self.flow_startup),
                 ("auth", self.flow_auth_dropdown),
@@ -922,7 +1040,8 @@ class Harness:
         report = self.art_root / "report.txt"
         with open(report, "w", encoding="utf-8") as f:
             for r in self.results:
-                f.write(f"{r.status}\t{r.name}\t{r.detail}\n")
+                evidence = ", ".join(Path(path).name for path in r.artifacts)
+                f.write(f"{r.status}\t{r.name}\t{r.detail}\t{evidence}\n")
             f.write(f"PASS={counts['PASS']} SKIP={counts['SKIP']} FAIL={counts['FAIL']}\n")
         return 0 if counts["FAIL"] == 0 else 1
 
@@ -943,6 +1062,8 @@ def main():
         raise SystemExit("Xvfb not found")
     if not shutil.which("tesseract"):
         raise SystemExit("tesseract not found")
+    if not shutil.which("xwininfo"):
+        raise SystemExit("xwininfo not found")
     h = Harness(args)
     try:
         code = h.run()

@@ -160,22 +160,20 @@ fn handle_conn(sock: TcpStream, config: Arc<ServerConfig>) {
     }
     let body = b"mtls-ok";
     let resp = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
         body.len()
     );
     let _ = tls.write_all(resp.as_bytes());
     let _ = tls.write_all(body);
     let _ = tls.flush();
-    // Complete the TLS shutdown cleanly: some platforms/clients (macOS CI)
-    // reject an abrupt socket close as "peer closed connection without
-    // sending TLS close_notify" (UnexpectedEof) even after a full response.
-    tls.conn.send_close_notify();
-    let _ = tls.flush();
+    // Let the client read the complete response and close its side first.
+    // Sending close_notify before that made the client's own close_notify
+    // write hit a half-closed socket (macOS CI: Broken pipe, os error 32).
     // Drain until the client closes (or a short timeout): dropping the socket
     // while the client's close_notify is still unread makes Windows send RST,
     // which surfaces in reqwest as os error 10053 despite a complete response.
     let _ = tls.sock.set_read_timeout(Some(Duration::from_millis(500)));
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
     let mut drain = [0u8; 256];
     while std::time::Instant::now() < deadline {
         match tls.read(&mut drain) {
@@ -241,7 +239,7 @@ fn live_mtls_succeeds_with_custom_ca_and_client_cert() {
     // failing so the assertion tests mTLS, not close-race timing.
     let mut resp = None;
     let mut last_err = String::new();
-    for _ in 0..3 {
+    for attempt in 0..10 {
         match http::send(&prepared, &settings) {
             Ok(r) => {
                 resp = Some(r);
@@ -249,7 +247,7 @@ fn live_mtls_succeeds_with_custom_ca_and_client_cert() {
             }
             Err(e) => {
                 last_err = e;
-                std::thread::sleep(Duration::from_millis(50));
+                std::thread::sleep(Duration::from_millis(100 * (attempt + 1)));
             }
         }
     }

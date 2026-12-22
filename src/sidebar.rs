@@ -21,6 +21,7 @@ enum NodeSnap {
         id: String,
         method: Method,
         name: String,
+        pinned: bool,
     },
 }
 
@@ -43,6 +44,7 @@ fn snap_nodes(nodes: &[Node]) -> (Vec<NodeSnap>, usize) {
                     id: r.id.clone(),
                     method: r.spec.method,
                     name: r.spec.display_name(),
+                    pinned: r.pinned,
                 });
             }
             Node::Folder(f) => {
@@ -57,6 +59,12 @@ fn snap_nodes(nodes: &[Node]) -> (Vec<NodeSnap>, usize) {
             }
         }
     }
+    // Pinned requests float to the top of their level; folders stay grouped.
+    out.sort_by_key(|n| match n {
+        NodeSnap::Request { pinned: true, .. } => 0,
+        NodeSnap::Folder { .. } => 1,
+        NodeSnap::Request { pinned: false, .. } => 2,
+    });
     (out, total)
 }
 
@@ -75,6 +83,7 @@ pub enum SideAction {
     OpenExamples(String, String),
     ToggleFolder(String),
     DuplicateRequest(String, String),
+    PinRequest(String, String, bool),
 }
 
 impl ApiForge {
@@ -95,17 +104,22 @@ impl ApiForge {
     }
 
     pub fn show_sidebar(&mut self, ui: &mut Ui) {
+        let narrow = ui.ctx().content_rect().width() < 980.0;
         egui::Panel::left("apiforge-sidebar")
             .resizable(true)
-            .default_size(304.0)
-            .min_size(238.0)
-            .max_size(460.0)
-            .frame(egui::Frame::new().fill(BG_SIDEBAR).inner_margin(Margin {
-                left: 12,
-                right: 12,
-                top: 12,
-                bottom: 10,
-            }))
+            .default_size(if narrow { 236.0 } else { 280.0 })
+            .min_size(if narrow { 200.0 } else { 220.0 })
+            .max_size(420.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(crate::theme::bg_sidebar())
+                    .inner_margin(Margin {
+                        left: 12,
+                        right: 12,
+                        top: 12,
+                        bottom: 10,
+                    }),
+            )
             .show(ui, |ui| {
                 let mut tab = match self.sidebar_tab {
                     SideTab::Collections => 0,
@@ -122,7 +136,11 @@ impl ApiForge {
                 ui.add_space(10.0);
                 if self.sidebar_tab != SideTab::Vars {
                     let w = ui.available_width();
-                    text_input(ui, &mut self.search, "Search", false, Some(w));
+                    let hint = match self.sidebar_tab {
+                        SideTab::History => "Filter history",
+                        _ => "Filter collections",
+                    };
+                    text_input(ui, &mut self.search, hint, false, Some(w));
                     ui.add_space(8.0);
                 }
                 match self.sidebar_tab {
@@ -170,12 +188,12 @@ impl ApiForge {
                 ui.label(
                     RichText::new("No collections yet")
                         .font(FontId::new(13.5, semibold_family()))
-                        .color(TEXT_DIM),
+                        .color(crate::theme::text_dim()),
                 );
                 ui.label(
                     RichText::new("Create one or import a Postman / OpenAPI / cURL request")
                         .size(12.0)
-                        .color(TEXT_FAINT),
+                        .color(crate::theme::text_faint()),
                 );
             });
             ui.add_space(10.0);
@@ -234,17 +252,20 @@ impl ApiForge {
                             ui.label(
                                 RichText::new("No matches")
                                     .font(FontId::new(13.0, semibold_family()))
-                                    .color(TEXT_DIM),
+                                    .color(crate::theme::text_dim()),
                             );
                             ui.label(
                                 RichText::new("Try a different search term")
                                     .size(12.0)
-                                    .color(TEXT_FAINT),
+                                    .color(crate::theme::text_faint()),
                             );
                         });
                     }
                     for (col_id, col_name, node, _) in hits {
-                        if let NodeSnap::Request { id, method, name } = node {
+                        if let NodeSnap::Request {
+                            id, method, name, ..
+                        } = node
+                        {
                             let selected = active_linked
                                 .as_ref()
                                 .map(|(c, r)| c == &col_id && r == id)
@@ -253,15 +274,12 @@ impl ApiForge {
                                 Vec2::new(ui.available_width(), 38.0),
                                 Sense::click(),
                             );
-                            if selected {
+                            if selected || resp.hovered() {
                                 ui.painter().rect_filled(
                                     rect,
                                     CornerRadius::same(7),
-                                    tint(ACCENT, 26),
+                                    crate::theme::bg_hover(),
                                 );
-                            } else if resp.hovered() {
-                                ui.painter()
-                                    .rect_filled(rect, CornerRadius::same(7), BG_HOVER);
                             }
                             let badge = egui::Rect::from_min_size(
                                 egui::pos2(rect.min.x + 8.0, rect.min.y + 9.0),
@@ -273,14 +291,14 @@ impl ApiForge {
                                 Align2::LEFT_CENTER,
                                 truncate_chars(name, 30),
                                 FontId::new(12.5, medium_family()),
-                                TEXT,
+                                crate::theme::text(),
                             );
                             ui.painter().text(
                                 egui::pos2(rect.min.x + 62.0, rect.min.y + 26.0),
                                 Align2::LEFT_CENTER,
                                 truncate_chars(&col_name, 36),
                                 FontId::new(11.0, FontFamily::Proportional),
-                                TEXT_FAINT,
+                                crate::theme::text_faint(),
                             );
                             if resp.clicked() {
                                 actions.push(SideAction::OpenRequest(col_id.clone(), id.clone()));
@@ -295,28 +313,31 @@ impl ApiForge {
                     let (rect, resp) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
                     if resp.hovered() {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(7), BG_HOVER);
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(7),
+                            crate::theme::bg_hover(),
+                        );
                     }
                     paint_chevron(
                         ui.painter(),
                         egui::pos2(rect.min.x + 11.0, rect.center().y),
                         open,
-                        TEXT_DIM,
+                        crate::theme::text_dim(),
                     );
                     ui.painter().text(
                         egui::pos2(rect.min.x + 24.0, rect.center().y),
                         Align2::LEFT_CENTER,
                         truncate_chars(&col.name, 24),
                         FontId::new(13.0, semibold_family()),
-                        TEXT,
+                        crate::theme::text(),
                     );
                     ui.painter().text(
                         egui::pos2(rect.max.x - 8.0, rect.center().y),
                         Align2::RIGHT_CENTER,
                         format!("{}", col.count),
                         FontId::new(10.5, semibold_family()),
-                        TEXT_FAINT,
+                        crate::theme::text_faint(),
                     );
                     if resp.clicked() {
                         if open {
@@ -370,9 +391,9 @@ impl ApiForge {
                         ui.horizontal(|ui| {
                             ui.add_space(18.0);
                             ui.label(
-                                RichText::new("No requests yet — right-click to add")
+                                RichText::new("No requests yet. Right-click to add one.")
                                     .size(11.5)
-                                    .color(TEXT_FAINT),
+                                    .color(crate::theme::text_faint()),
                             );
                         });
                     }
@@ -424,6 +445,12 @@ impl ApiForge {
                 });
             }
             SideAction::DeleteNode(col, node) => self.confirm_delete(&col, &node),
+            SideAction::PinRequest(col, req, pin) => {
+                if let Some(r) = self.store.find_request_mut(&col, &req) {
+                    r.pinned = pin;
+                    self.touch();
+                }
+            }
             SideAction::RunFolder(col, folder) => {
                 self.runner.collection_id = Some(col);
                 self.runner.folder_id = folder;
@@ -602,9 +629,13 @@ impl ApiForge {
                 ui.label(
                     RichText::new(t)
                         .font(FontId::new(13.5, semibold_family()))
-                        .color(TEXT_DIM),
+                        .color(crate::theme::text_dim()),
                 );
-                ui.label(RichText::new(h).size(12.0).color(TEXT_FAINT));
+                ui.label(
+                    RichText::new(h)
+                        .size(12.0)
+                        .color(crate::theme::text_faint()),
+                );
             });
             return;
         }
@@ -618,8 +649,11 @@ impl ApiForge {
                     let (rect, resp) = ui
                         .allocate_exact_size(Vec2::new(ui.available_width(), 46.0), Sense::click());
                     if resp.hovered() {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(7), BG_HOVER);
+                        ui.painter().rect_filled(
+                            rect,
+                            CornerRadius::same(7),
+                            crate::theme::bg_hover(),
+                        );
                     }
                     let badge = egui::Rect::from_min_size(
                         egui::pos2(rect.min.x + 8.0, rect.min.y + 8.0),
@@ -632,12 +666,12 @@ impl ApiForge {
                         Align2::LEFT_CENTER,
                         truncate_chars(&item.spec.display_name(), max_chars),
                         FontId::new(12.5, FontFamily::Proportional),
-                        TEXT,
+                        crate::theme::text(),
                     );
                     let (status_text, status_col) = match (&item.error, item.status) {
-                        (Some(_), _) => ("error".to_string(), ERR),
+                        (Some(_), _) => ("error".to_string(), crate::theme::err()),
                         (None, Some(code)) => (format!("{code}"), status_color(code)),
-                        _ => ("—".to_string(), TEXT_FAINT),
+                        _ => ("-".to_string(), crate::theme::text_faint()),
                     };
                     ui.painter().text(
                         egui::pos2(rect.min.x + 62.0, rect.min.y + 33.0),
@@ -659,7 +693,7 @@ impl ApiForge {
                         Align2::LEFT_CENTER,
                         meta,
                         FontId::new(11.0, FontFamily::Proportional),
-                        TEXT_FAINT,
+                        crate::theme::text_faint(),
                     );
                     if resp.clicked() {
                         open = Some(item.spec.clone());
@@ -727,7 +761,7 @@ impl ApiForge {
                     "No environments yet. Create one to reuse base URLs, tokens and ids.",
                 )
                 .size(12.0)
-                .color(TEXT_FAINT),
+                .color(crate::theme::text_faint()),
             );
             ui.add_space(6.0);
             if secondary_button(ui, "New environment", true).clicked() {
@@ -754,23 +788,37 @@ impl ApiForge {
                             Sense::click(),
                         );
                         if resp.hovered() {
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(7), BG_HOVER);
+                            ui.painter().rect_filled(
+                                rect,
+                                CornerRadius::same(7),
+                                crate::theme::bg_hover(),
+                            );
                         }
                         if is_active {
-                            ui.painter()
-                                .rect_filled(rect, CornerRadius::same(7), tint(ACCENT, 24));
+                            ui.painter().rect_filled(
+                                rect,
+                                CornerRadius::same(7),
+                                tint(crate::theme::accent(), 24),
+                            );
                             let bar = egui::Rect::from_min_size(
                                 egui::pos2(rect.min.x, rect.min.y + 6.0),
                                 Vec2::new(3.0, rect.height() - 12.0),
                             );
-                            ui.painter().rect_filled(bar, CornerRadius::same(2), ACCENT);
+                            ui.painter().rect_filled(
+                                bar,
+                                CornerRadius::same(2),
+                                crate::theme::accent(),
+                            );
                         }
                         crate::theme::dot(
                             ui.painter(),
                             egui::pos2(rect.min.x + 14.0, rect.center().y),
                             4.0,
-                            if is_active { ACCENT } else { TEXT_FAINT },
+                            if is_active {
+                                crate::theme::accent()
+                            } else {
+                                crate::theme::text_faint()
+                            },
                         );
                         ui.painter().text(
                             egui::pos2(rect.min.x + 26.0, rect.center().y),
@@ -784,14 +832,18 @@ impl ApiForge {
                                     FontFamily::Proportional
                                 },
                             ),
-                            if is_active { TEXT } else { TEXT_DIM },
+                            if is_active {
+                                crate::theme::text()
+                            } else {
+                                crate::theme::text_dim()
+                            },
                         );
                         ui.painter().text(
                             egui::pos2(rect.max.x - 8.0, rect.center().y),
                             Align2::RIGHT_CENTER,
                             format!("{count}"),
                             FontId::new(10.5, semibold_family()),
-                            TEXT_FAINT,
+                            crate::theme::text_faint(),
                         );
                         if resp.clicked() {
                             set_active = Some(if is_active { None } else { Some(name.clone()) });
@@ -837,7 +889,7 @@ impl ApiForge {
                     ui.label(
                         RichText::new(format!("· {}", self.store.environments[idx].name))
                             .font(FontId::new(10.5, semibold_family()))
-                            .color(ACCENT),
+                            .color(crate::theme::accent()),
                     );
                 });
                 ui.add_space(4.0);
@@ -854,7 +906,7 @@ impl ApiForge {
                 ui.label(
                     RichText::new("No environment selected. Pick one above or from the top bar.")
                         .size(12.0)
-                        .color(TEXT_FAINT),
+                        .color(crate::theme::text_faint()),
                 );
             }
         }
@@ -871,7 +923,7 @@ impl ApiForge {
             ui.label(
                 RichText::new("No collections yet.")
                     .size(12.0)
-                    .color(TEXT_FAINT),
+                    .color(crate::theme::text_faint()),
             );
         } else {
             let names: Vec<String> = self
@@ -915,11 +967,11 @@ impl ApiForge {
             self.touch();
         }
         ui.add_space(6.0);
-        ui.label(RichText::new("Use {{name}} anywhere. Precedence: local → data → environment → collection → globals. Built-ins: {{$timestamp}}, {{$randomInt}}, {{$guid}}, {{$isoTimestamp}}.").size(11.0).color(TEXT_FAINT));
+        ui.label(RichText::new("Use {{name}} anywhere. Precedence: local → data → environment → collection → globals. Built-ins: {{$timestamp}}, {{$randomInt}}, {{$guid}}, {{$isoTimestamp}}.").size(11.0).color(crate::theme::text_faint()));
     }
 }
 
-fn count_reqs(nodes: &[Node]) -> usize {
+pub fn count_reqs(nodes: &[Node]) -> usize {
     nodes
         .iter()
         .map(|n| match n {
@@ -953,13 +1005,13 @@ fn render_tree(
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::click());
                 if resp.hovered() {
                     ui.painter()
-                        .rect_filled(rect, CornerRadius::same(7), BG_HOVER);
+                        .rect_filled(rect, CornerRadius::same(7), crate::theme::bg_hover());
                 }
                 paint_chevron(
                     ui.painter(),
                     egui::pos2(rect.min.x + indent, rect.center().y),
                     open,
-                    TEXT_DIM,
+                    crate::theme::text_dim(),
                 );
                 let max_chars = (((rect.width() - indent - 40.0) / 6.4).max(8.0)) as usize;
                 ui.painter().text(
@@ -967,14 +1019,14 @@ fn render_tree(
                     Align2::LEFT_CENTER,
                     truncate_chars(name, max_chars),
                     FontId::new(12.5, medium_family()),
-                    TEXT,
+                    crate::theme::text(),
                 );
                 ui.painter().text(
                     egui::pos2(rect.max.x - 8.0, rect.center().y),
                     Align2::RIGHT_CENTER,
                     format!("{count}"),
                     FontId::new(10.5, semibold_family()),
-                    TEXT_FAINT,
+                    crate::theme::text_faint(),
                 );
                 resp.context_menu(|ui| {
                     if ui.button("Add request").clicked() {
@@ -1020,31 +1072,45 @@ fn render_tree(
                     );
                 }
             }
-            NodeSnap::Request { id, method, name } => {
+            NodeSnap::Request {
+                id,
+                method,
+                name,
+                pinned,
+            } => {
                 let selected = active_linked
                     .as_ref()
                     .map(|(c, r)| c == &col.id && r == id)
                     .unwrap_or(false);
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 30.0), Sense::click());
-                if selected {
+                if selected || resp.hovered() {
                     ui.painter()
-                        .rect_filled(rect, CornerRadius::same(7), tint(ACCENT, 26));
-                    let bar = egui::Rect::from_min_size(
-                        egui::pos2(rect.min.x, rect.min.y + 6.0),
-                        Vec2::new(3.0, rect.height() - 12.0),
+                        .rect_filled(rect, CornerRadius::same(8), crate::theme::bg_hover());
+                }
+                if *pinned {
+                    ui.painter().circle_filled(
+                        egui::pos2(rect.max.x - 10.0, rect.center().y),
+                        2.5,
+                        crate::theme::accent(),
                     );
-                    ui.painter().rect_filled(bar, CornerRadius::same(2), ACCENT);
-                } else if resp.hovered() {
+                }
+                if selected {
+                    let rail = egui::Rect::from_min_size(
+                        egui::pos2(rect.min.x + 1.0, rect.center().y - 8.0),
+                        Vec2::new(2.0, 16.0),
+                    );
                     ui.painter()
-                        .rect_filled(rect, CornerRadius::same(7), BG_HOVER);
+                        .rect_filled(rail, CornerRadius::same(1), crate::theme::accent());
                 }
                 let badge = egui::Rect::from_min_size(
                     egui::pos2(rect.min.x + indent, rect.center().y - 9.5),
                     Vec2::new(48.0, 19.0),
                 );
                 paint_method_badge(ui, badge, *method);
-                let max_chars = (((rect.width() - indent - 62.0) / 6.4).max(6.0)) as usize;
+                let max_chars =
+                    (((rect.width() - indent - 62.0 - if *pinned { 16.0 } else { 0.0 }) / 6.4)
+                        .max(6.0)) as usize;
                 ui.painter().text(
                     egui::pos2(rect.min.x + indent + 54.0, rect.center().y),
                     Align2::LEFT_CENTER,
@@ -1057,7 +1123,7 @@ fn render_tree(
                             FontFamily::Proportional
                         },
                     ),
-                    TEXT,
+                    crate::theme::text(),
                 );
                 if resp.clicked() {
                     actions.push(SideAction::OpenRequest(col.id.clone(), id.clone()));
@@ -1068,6 +1134,19 @@ fn render_tree(
                 resp.context_menu(|ui| {
                     if ui.button("Open").clicked() {
                         actions.push(SideAction::OpenRequest(col_id.clone(), rid.clone()));
+                        ui.close();
+                    }
+                    let pin_label = if *pinned {
+                        "Unpin request"
+                    } else {
+                        "Pin request"
+                    };
+                    if ui.button(pin_label).clicked() {
+                        actions.push(SideAction::PinRequest(
+                            col_id.clone(),
+                            rid.clone(),
+                            !*pinned,
+                        ));
                         ui.close();
                     }
                     if ui.button("Examples").clicked() {

@@ -88,12 +88,17 @@ pub fn run(input: &RunInput) -> RunOutput {
     let mut all_logs: Vec<String> = Vec::new();
     let mut script_error: Option<String> = None;
 
-    // ---- pre-request scripts ---------------------------------------------
+    // ---- pre-request scripts (request scripts + enabled plugin scripts) ----
     let mut spec = input.spec.clone();
-    if !input.pre_scripts.is_empty() {
+    let mut pre_scripts = input.pre_scripts.clone();
+    pre_scripts.extend(crate::plugins::scripts_for(
+        &input.settings,
+        crate::plugins::PluginStage::Request,
+    ));
+    if !pre_scripts.is_empty() {
         let req_info = resolved_request_info(&spec, &bag);
         let out = scripts::run(scripts::ScriptInput {
-            scripts: &input.pre_scripts,
+            scripts: &pre_scripts,
             bag: &bag,
             request: &req_info,
             response: None,
@@ -169,7 +174,12 @@ pub fn run(input: &RunInput) -> RunOutput {
     if let Ok(resp) = &response {
         set_cookies = resp.set_cookie_headers();
         cookie_url = resp.final_url.clone();
-        if !input.post_scripts.is_empty() && script_error.is_none() {
+        let mut post_scripts = input.post_scripts.clone();
+        post_scripts.extend(crate::plugins::scripts_for(
+            &input.settings,
+            crate::plugins::PluginStage::Response,
+        ));
+        if !post_scripts.is_empty() && script_error.is_none() {
             let resp_info = ScriptResponseInfo {
                 code: resp.status,
                 status: resp.status_text.clone(),
@@ -185,7 +195,7 @@ pub fn run(input: &RunInput) -> RunOutput {
                 body: prepared.body_preview.clone(),
             };
             let out = scripts::run(scripts::ScriptInput {
-                scripts: &input.post_scripts,
+                scripts: &post_scripts,
                 bag: &bag,
                 request: &req_info,
                 response: Some(&resp_info),
