@@ -79,7 +79,7 @@ fn main() -> eframe::Result {
             .with_title("ApiForge")
             .with_app_id("apiforge")
             .with_inner_size([1400.0, 900.0])
-            .with_min_inner_size([900.0, 600.0])
+            .with_min_inner_size([640.0, 480.0])
             .with_icon(Arc::new(app_icon())),
         glow_options: eframe::egui_glow::GlowConfiguration {
             // Uncapped presentation: events and animations present immediately instead of

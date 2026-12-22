@@ -66,6 +66,12 @@ API work without Electron, login walls, telemetry or paid tiers.
 - gRPC `.proto` source supports `import` statements resolved from include directories
   (colon-separated paths in the gRPC modal's `IMPORTS` field).
 
+### Settings, workspace and editor parity
+- Settings is a tabbed dialog: General (timeouts, history limit + retention days, body/stream caps, retries with delay, redirects, URL tooltip), Appearance (5 presets, custom accent/background, font scale, compact density), Shortcuts (10 rebindable actions), Plugins, Vault & security (auto-lock, HTTP/3, HTTP/2 prior knowledge, insecure TLS, proxy, mTLS certs, CA bundle) and About.
+- Responsive layout down to 640x480: the sidebar auto-collapses on small windows (and can be reopened by hand), the request/response split is draggable, response headers and action rows reflow, and tabs/URL bar shed secondary labels instead of overlapping.
+- Workspace and request management: saved requests with folders, examples, pinning, duplicate/rename/delete, collection docs, Postman/OpenAPI/cURL import and export, git-friendly directory storage.
+- Editor conveniences: command palette, global search, quick open, reopen closed tab, pinned tabs, middle-click close, per-tab dirty state and a status bar with recent response dots.
+
 ### Authentication
 Inherit, None, Bearer, Basic, API key (header or query), JWT bearer (live payload decode),
 OAuth 2.0 (PKCE, browser authorization-code flow with localhost callback — exchanges the code

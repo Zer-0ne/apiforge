@@ -288,6 +288,12 @@ pub fn palette_actions(query: &str, shortcuts: &ShortcutSettings) -> Vec<Palette
             category: "Request",
         },
         PaletteAction {
+            id: "reopen_tab",
+            title: "Reopen closed tab".into(),
+            shortcut: sc.reopen_tab.clone(),
+            category: "Request",
+        },
+        PaletteAction {
             id: "new_collection",
             title: "New collection".into(),
             shortcut: String::new(),

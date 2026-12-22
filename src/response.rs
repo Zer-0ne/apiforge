@@ -393,7 +393,29 @@ pub fn show_response(
     }
 
     if tab.response.is_none() {
-        ui.add_space((ui.available_height() * 0.24).clamp(20.0, 200.0));
+        let hint = if tab.spec.url.trim().is_empty() {
+            format!("Pick a request from the sidebar or type a URL. Click Send or press {send_shortcut} to send it.")
+        } else {
+            format!("Click Send or press {send_shortcut} to send this request.")
+        };
+        let room = ui.available_height();
+        if room < 120.0 {
+            ui.add_space((room * 0.18).max(2.0));
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new("No response yet")
+                        .font(FontId::new(12.5, semibold_family()))
+                        .color(crate::theme::text_dim()),
+                );
+                ui.label(
+                    RichText::new(hint)
+                        .size(11.0)
+                        .color(crate::theme::text_faint()),
+                );
+            });
+            return out;
+        }
+        ui.add_space((room * 0.20).clamp(12.0, 200.0));
         let full_w = ui.available_width();
         ui.allocate_ui_with_layout(
             egui::vec2(full_w, ui.available_height()),
@@ -433,11 +455,6 @@ pub fn show_response(
                         .color(crate::theme::text_dim()),
                 );
                 ui.add_space(2.0);
-                let hint = if tab.spec.url.trim().is_empty() {
-                    format!("Pick a request from the sidebar or type a URL. Click Send or press {send_shortcut} to send it.")
-                } else {
-                    format!("Click Send or press {send_shortcut} to send this request.")
-                };
                 ui.label(
                     RichText::new(hint)
                         .size(12.0)

@@ -5,6 +5,13 @@ All notable changes to ApiForge are documented here. Format loosely follows
 
 ## [0.1.0] — Unreleased / initial open-source release
 
+### Added (settings, workspace, responsive pass)
+- Settings: retry count/delay, history retention days, resolved-URL tooltip, data folder usage with clear downloads/history, About tab with project/release links.
+- Shortcuts: reopen closed tab and quick open added, 10 rebindable actions in total.
+- Request tabs: reopen closed tab, middle-click close, closed-tab stack, palette action.
+- Topbar: recent response status dots moved to the status bar; sidebar auto-collapses below 780 px width or 430 px content height unless reopened by hand.
+- Responsive fixes for 640x480: compact topbar (Import in the overflow), request actions collapse to a menu, tab counts hide, response empty state shrinks, Settings nav narrows.
+
 ### Changed (UI) — shadcn-egui component layer
 - Adopted `shadcn-egui` (MIT, egui 0.38) for buttons, text inputs, checkboxes, tabs, card surfaces and keyboard chips, mapped onto the ApiForge palette, fonts and radius.
 - Request and response panels are shadcn cards; request/response/sidebar tabs use the shadcn Tabs component.

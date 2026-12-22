@@ -564,7 +564,12 @@ pub struct ApiForge {
     pub vault_unlocked_at: Option<Instant>,
     /// Sidebar visibility and request/response split for responsive layouts.
     pub sidebar_open: bool,
+    /// Set when the user opens the sidebar by hand, so narrow windows stop
+    /// auto-collapsing it.
+    pub sidebar_pinned: bool,
     pub split_ratio: f32,
+    /// Recently closed tabs with their original index, newest last.
+    pub closed_tabs: Vec<(Tab, usize)>,
 }
 
 // ---------------------------------------------------------------------------
@@ -603,7 +608,9 @@ impl ApiForge {
             applied_theme: Some(theme.clone()),
             vault_unlocked_at: None,
             sidebar_open: true,
+            sidebar_pinned: false,
             split_ratio: 0.62,
+            closed_tabs: Vec::new(),
         };
         crate::ws_workspaces::init(&mut app);
         app.sync_monitors();
@@ -698,6 +705,7 @@ impl ApiForge {
                 self.close_tab(idx);
             }
             "pin_tab" => self.toggle_pin_active(),
+            "reopen_tab" => self.reopen_closed_tab(),
             "new_collection" => {
                 self.modal = Some(Modal::NewCollection {
                     name: String::new(),
@@ -844,7 +852,11 @@ impl ApiForge {
             self.toast("Tab is pinned. Unpin it first.", ToastKind::Info);
             return;
         }
-        self.tabs.remove(idx);
+        let closed = self.tabs.remove(idx);
+        self.closed_tabs.push((closed, idx));
+        if self.closed_tabs.len() > 10 {
+            self.closed_tabs.remove(0);
+        }
         if self.tabs.is_empty() {
             self.tabs.push(Tab::blank("New request"));
             self.active = 0;
@@ -853,6 +865,27 @@ impl ApiForge {
         } else if idx < self.active {
             self.active -= 1;
         }
+    }
+
+    fn reopen_closed_tab(&mut self) {
+        let Some((tab, idx)) = self.closed_tabs.pop() else {
+            self.toast("No recently closed tabs", ToastKind::Info);
+            return;
+        };
+        // Drop the auto-created blank tab so reopen restores the old workspace.
+        if self.tabs.len() == 1 {
+            let only = &self.tabs[0];
+            if only.linked.is_none()
+                && only.spec.url.trim().is_empty()
+                && only.title == "New request"
+                && self.closed_tabs.is_empty()
+            {
+                self.tabs.clear();
+            }
+        }
+        let at = idx.min(self.tabs.len());
+        self.tabs.insert(at, tab);
+        self.active = at;
     }
 
     // ---- sending --------------------------------------------------------------
@@ -1720,6 +1753,8 @@ impl eframe::App for ApiForge {
                 (&sc.global_search, "global_search"),
                 (&sc.pin_tab, "pin_tab"),
                 (&sc.settings, "settings"),
+                (&sc.reopen_tab, "reopen_tab"),
+                (&sc.quick_open, "quick_open"),
             ];
             // Match the most specific shortcut first (egui ignores extra Shift).
             binds.sort_by(|a, b| {
@@ -1752,6 +1787,13 @@ impl eframe::App for ApiForge {
                         self.close_tab(idx);
                     }
                     "pin_tab" => self.toggle_pin_active(),
+                    "reopen_tab" => self.reopen_closed_tab(),
+                    "quick_open" => {
+                        self.modal = Some(Modal::GlobalSearch {
+                            query: String::new(),
+                            selected: 0,
+                        });
+                    }
                     "command_palette" => {
                         self.modal = Some(Modal::CommandPalette {
                             query: String::new(),
@@ -1852,7 +1894,18 @@ impl eframe::App for ApiForge {
                 let w = ui.available_width();
                 let min_req = 250.0_f32.min(total_h * 0.55);
                 let max_req = (total_h - 170.0).max(min_req);
-                let req_h = (total_h * self.split_ratio).clamp(min_req, max_req);
+                let ratio = if total_h < 430.0 {
+                    self.split_ratio.min(0.45)
+                } else {
+                    self.split_ratio
+                };
+                let req_h = (total_h * ratio).clamp(min_req, max_req);
+                // On small windows the sidebar would starve the request editor, so it
+                // collapses unless the user opened it by hand.
+                let tight = ui.ctx().content_rect().width() < 780.0 || total_h < 430.0;
+                if tight && self.sidebar_open && !self.sidebar_pinned {
+                    self.sidebar_open = false;
+                }
                 let idx = self.active;
                 if idx >= self.tabs.len() {
                     return;
@@ -1998,6 +2051,37 @@ impl ApiForge {
                                 .size(10.5)
                                 .color(crate::theme::text_faint()),
                         );
+                        let statuses: Vec<u16> = self
+                            .store
+                            .history
+                            .iter()
+                            .filter_map(|h| h.status)
+                            .take(3)
+                            .collect();
+                        if !statuses.is_empty() {
+                            ui.add_space(8.0);
+                            let summary = statuses
+                                .iter()
+                                .map(|c| c.to_string())
+                                .collect::<Vec<_>>()
+                                .join(" · ");
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                for code in &statuses {
+                                    let (rect, _) = ui.allocate_exact_size(
+                                        Vec2::splat(7.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    ui.painter().circle_filled(
+                                        rect.center(),
+                                        3.5,
+                                        crate::theme::status_color(*code),
+                                    );
+                                }
+                            })
+                            .response
+                            .on_hover_text(format!("Recent responses: {summary}"));
+                        }
                     });
                 });
             });
@@ -2013,9 +2097,11 @@ impl ApiForge {
         let bar_w = ui.available_width();
         let compact_bar = bar_w < 1120.0;
         let narrow_bar = bar_w < 1000.0;
+        let tight_bar = bar_w < 720.0;
         ui.horizontal_centered(|ui| {
             if sidebar_toggle(ui, self.sidebar_open) {
                 self.sidebar_open = !self.sidebar_open;
+                self.sidebar_pinned = self.sidebar_open;
             }
             ui.add_space(2.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::new(26.0, 26.0), egui::Sense::hover());
@@ -2172,7 +2258,16 @@ impl ApiForge {
             .fill(crate::theme::bg_input())
             .stroke(Stroke::new(1.0, crate::theme::border()))
             .corner_radius(CornerRadius::same(7))
-            .min_size(Vec2::new(if compact_bar { 84.0 } else { 210.0 }, 28.0));
+            .min_size(Vec2::new(
+                if tight_bar {
+                    62.0
+                } else if compact_bar {
+                    84.0
+                } else {
+                    210.0
+                },
+                28.0,
+            ));
             if ui
                 .add(search_btn)
                 .on_hover_text(
@@ -2402,7 +2497,7 @@ impl ApiForge {
                     },
                 );
                 });
-                if ghost_button(ui, "Import", true).clicked() {
+                if !tight_bar && ghost_button(ui, "Import", true).clicked() {
                     self.modal = Some(Modal::Import {
                         kind: ImportKind::Postman,
                         text: String::new(),
@@ -2486,6 +2581,9 @@ impl ApiForge {
                         }
                         if resp.clicked() {
                             activate = Some(i);
+                        }
+                        if resp.middle_clicked() {
+                            close = Some(i);
                         }
                         resp.context_menu(|ui| {
                             if ui.button("Close tab").clicked() {

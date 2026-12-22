@@ -137,6 +137,12 @@ pub fn build_client(
     if settings.insecure_tls {
         builder = builder.danger_accept_invalid_certs(true);
     }
+    // TCP keepalive and connection pooling keep re-requests cheap and let
+    // keep-alive-only auth handshakes reuse a socket.
+    builder = builder
+        .tcp_keepalive(std::time::Duration::from_secs(30))
+        .pool_idle_timeout(std::time::Duration::from_secs(90));
+
     let proxy = settings.proxy.trim();
     if !proxy.is_empty() {
         let p = reqwest::Proxy::all(proxy).map_err(|e| format!("Invalid proxy URL: {e}"))?;
@@ -605,6 +611,39 @@ fn send_once(
     Ok(resp)
 }
 
+/// Send once, retrying transient transport errors and 502/503/504 responses.
+fn send_once_retry(
+    client: &reqwest::blocking::Client,
+    prepared: &PreparedRequest,
+    extra_auth: Option<&str>,
+    settings: &Settings,
+) -> Result<reqwest::blocking::Response, String> {
+    let max = settings.retry_count.min(10) as usize;
+    let mut last_err: Option<String> = None;
+    for attempt in 0..=max {
+        match send_once(client, prepared, extra_auth, settings.timeout_secs) {
+            Ok(resp) => {
+                let transient = matches!(resp.status().as_u16(), 502..=504);
+                if transient && attempt < max {
+                    std::thread::sleep(Duration::from_millis(settings.retry_delay_ms));
+                    continue;
+                }
+                return Ok(resp);
+            }
+            Err(e) => {
+                let retryable = !e.starts_with("Invalid request");
+                last_err = Some(e);
+                if retryable && attempt < max {
+                    std::thread::sleep(Duration::from_millis(settings.retry_delay_ms));
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| "Request failed".into()))
+}
+
 fn to_http_response(
     mut resp: reqwest::blocking::Response,
     started: Instant,
@@ -650,7 +689,7 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
     if let Some(cred) = &prepared.ntlm {
         let type1_b64 = auth::base64_encode(&auth::ntlm_type1_message());
         let type1_auth = format!("NTLM {type1_b64}");
-        let first = send_once(&client, prepared, Some(&type1_auth), settings.timeout_secs)?;
+        let first = send_once_retry(&client, prepared, Some(&type1_auth), settings)?;
         if first.status() == reqwest::StatusCode::UNAUTHORIZED {
             if let Some(www) = first
                 .headers()
@@ -670,12 +709,8 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
                                     &challenge,
                                 )?;
                                 let authz = format!("NTLM {}", auth::base64_encode(&type3));
-                                let second = send_once(
-                                    &client,
-                                    prepared,
-                                    Some(&authz),
-                                    settings.timeout_secs,
-                                )?;
+                                let second =
+                                    send_once_retry(&client, prepared, Some(&authz), settings)?;
                                 return to_http_response(
                                     second,
                                     started,
@@ -690,7 +725,7 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
         }
         return to_http_response(first, started, settings.stream_threshold_bytes);
     }
-    let first = send_once(&client, prepared, None, settings.timeout_secs)?;
+    let first = send_once_retry(&client, prepared, None, settings)?;
     if let Some(cred) = &prepared.digest {
         if first.status() == reqwest::StatusCode::UNAUTHORIZED {
             if let Some(www) = first
@@ -712,7 +747,7 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
                             auth::digest_authorization(cred, &prepared.method, &uri, &www)
                         {
                             let second =
-                                send_once(&client, prepared, Some(&authz), settings.timeout_secs)?;
+                                send_once_retry(&client, prepared, Some(&authz), settings)?;
                             return to_http_response(
                                 second,
                                 started,

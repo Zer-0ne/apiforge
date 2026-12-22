@@ -48,17 +48,31 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
 
         let ctx = ui.ctx().clone();
         let can_save = !tab.spec.url.trim().is_empty() || tab.linked.is_some();
+        let very_narrow = ui.available_width() < 620.0;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if secondary_button(ui, "Save", can_save).clicked() {
-                out.save = true;
-            }
-            if secondary_button(ui, "SSE", !tab.spec.url.trim().is_empty())
-                .on_hover_text(
-                    "Open a live text/event-stream for this request (Server-Sent Events)",
-                )
-                .clicked()
-            {
-                out.sse = true;
+            if very_narrow {
+                ui.menu_button("⋯", |ui| {
+                    if ui.button("Save request").clicked() {
+                        out.save = true;
+                        ui.close();
+                    }
+                    if ui.button("Open SSE stream").clicked() {
+                        out.sse = true;
+                        ui.close();
+                    }
+                });
+            } else {
+                if secondary_button(ui, "Save", can_save).clicked() {
+                    out.save = true;
+                }
+                if secondary_button(ui, "SSE", !tab.spec.url.trim().is_empty())
+                    .on_hover_text(
+                        "Open a live text/event-stream for this request (Server-Sent Events)",
+                    )
+                    .clicked()
+                {
+                    out.sse = true;
+                }
             }
             if tab.inflight.is_some() {
                 let _ = brand_button(ui, "Sending…", false);
@@ -72,13 +86,17 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let url_w = ui.available_width();
-                let resp = text_input(
+                let mut resp = text_input(
                     ui,
                     &mut tab.spec.url,
                     "https://api.example.com/users  or  {{base_url}}/users",
                     true,
                     Some(url_w),
                 );
+                if settings.show_url_tooltip && !tab.spec.url.trim().is_empty() {
+                    let resolved = store.var_bag_for(collection_id).resolve(&tab.spec.url);
+                    resp = resp.on_hover_text(format!("Sends to: {resolved}"));
+                }
                 if tab.focus_url {
                     resp.request_focus();
                     tab.focus_url = false;
@@ -193,12 +211,13 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
         Some(n) if n > 0 => format!("{label} ({n})"),
         _ => label.to_string(),
     };
+    let show_counts = ui.available_width() > 560.0;
     let labels_owned = [
-        with_count("Params", Some(params_n)),
-        with_count("Auth", auth_dot),
-        with_count("Headers", Some(headers_n)),
-        with_count("Body", body_dot),
-        with_count("Scripts", scripts_dot),
+        with_count("Params", if show_counts { Some(params_n) } else { None }),
+        with_count("Auth", if show_counts { auth_dot } else { None }),
+        with_count("Headers", if show_counts { Some(headers_n) } else { None }),
+        with_count("Body", if show_counts { body_dot } else { None }),
+        with_count("Scripts", if show_counts { scripts_dot } else { None }),
     ];
     let labels: Vec<&str> = labels_owned.iter().map(String::as_str).collect();
     let mut active_idx = order.iter().position(|t| *t == tab.req_tab).unwrap_or(0);

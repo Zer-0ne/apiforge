@@ -1392,6 +1392,10 @@ pub struct ShortcutSettings {
     pub pin_tab: String,
     #[serde(default = "sc_ctrl_comma")]
     pub settings: String,
+    #[serde(default = "sc_ctrl_shift_t")]
+    pub reopen_tab: String,
+    #[serde(default = "sc_ctrl_p")]
+    pub quick_open: String,
 }
 
 fn sc_ctrl_enter() -> String {
@@ -1418,6 +1422,12 @@ fn sc_ctrl_shift_p() -> String {
 fn sc_ctrl_comma() -> String {
     "ctrl+,".into()
 }
+fn sc_ctrl_shift_t() -> String {
+    "ctrl+shift+t".into()
+}
+fn sc_ctrl_p() -> String {
+    "ctrl+p".into()
+}
 
 impl Default for ShortcutSettings {
     fn default() -> Self {
@@ -1430,6 +1440,8 @@ impl Default for ShortcutSettings {
             global_search: sc_ctrl_shift_f(),
             pin_tab: sc_ctrl_shift_p(),
             settings: sc_ctrl_comma(),
+            reopen_tab: sc_ctrl_shift_t(),
+            quick_open: sc_ctrl_p(),
         }
     }
 }
@@ -1475,6 +1487,18 @@ pub struct Settings {
     /// Customisable keyboard shortcuts.
     #[serde(default)]
     pub shortcuts: ShortcutSettings,
+    /// Keep history entries for this many days (0 = keep by count only).
+    #[serde(default)]
+    pub keep_history_days: u32,
+    /// Show the resolved absolute URL as a tooltip over the URL field.
+    #[serde(default = "default_true")]
+    pub show_url_tooltip: bool,
+    /// Number of times the HTTP client retries 502/503/504 and connection errors.
+    #[serde(default)]
+    pub retry_count: u32,
+    /// Delay between retries, in milliseconds.
+    #[serde(default = "default_retry_delay")]
+    pub retry_delay_ms: u64,
 }
 
 pub const DEFAULT_STREAM_THRESHOLD_BYTES: u64 = 10 * 1024 * 1024;
@@ -1502,8 +1526,16 @@ impl Default for Settings {
             plugins: Vec::new(),
             theme: ThemeSettings::default(),
             shortcuts: ShortcutSettings::default(),
+            keep_history_days: 0,
+            show_url_tooltip: true,
+            retry_count: 0,
+            retry_delay_ms: 500,
         }
     }
+}
+
+fn default_retry_delay() -> u64 {
+    500
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug, Default)]
@@ -1957,8 +1989,53 @@ impl Store {
 
     pub fn push_history(&mut self, item: HistoryItem) {
         self.history.insert(0, item);
-        let limit = self.settings.history_limit.max(1);
+        let mut limit = self.settings.history_limit.max(1);
+        if self.settings.keep_history_days > 0 {
+            let cutoff =
+                crate::model::now_millis() - self.settings.keep_history_days as i64 * 86_400_000;
+            self.history.retain(|h| h.at >= cutoff);
+        }
+        if self.settings.history_limit == 0 {
+            limit = self.history.len();
+        }
         self.history.truncate(limit);
+    }
+
+    /// Disk space used by this store's data directory (store, vault, downloads).
+    pub fn data_dir_usage(&self) -> (u64, usize) {
+        fn walk(dir: &std::path::Path, bytes: &mut u64, files: &mut usize) {
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, bytes, files);
+                } else if let Ok(m) = e.metadata() {
+                    *bytes += m.len();
+                    *files += 1;
+                }
+            }
+        }
+        let mut bytes = 0;
+        let mut files = 0;
+        walk(&crate::model::data_dir(), &mut bytes, &mut files);
+        (bytes, files)
+    }
+
+    /// Remove response files saved under `<data dir>/downloads/`.
+    pub fn clear_downloads(&self) -> std::io::Result<usize> {
+        let dir = crate::model::data_dir().join("downloads");
+        let mut removed = 0;
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_file() && std::fs::remove_file(&p).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+        Ok(removed)
     }
 
     pub fn active_vars(&self) -> Vec<(String, String)> {

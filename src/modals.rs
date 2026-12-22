@@ -560,13 +560,19 @@ impl ApiForge {
                     let mut cancel = false;
                     let tab_id = egui::Id::unique("af-settings-tab");
                     let mut tab = ui.data(|d| d.get_temp::<usize>(tab_id).unwrap_or(0));
-                    let pane_h = (ui.ctx().content_rect().height() - 260.0).clamp(220.0, 430.0);
+                    let pane_h = (ui.ctx().content_rect().height() - 260.0).clamp(220.0, 470.0);
+                    let nav_w = if ui.ctx().content_rect().width() < 760.0 {
+                        118.0
+                    } else {
+                        168.0
+                    };
                     let tabs = [
                         "General",
                         "Appearance",
                         "Shortcuts",
                         "Plugins",
                         "Vault & security",
+                        "About",
                     ];
                     ui.label(
                         RichText::new(
@@ -578,7 +584,7 @@ impl ApiForge {
                     ui.add_space(8.0);
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
-                            ui.set_width(168.0);
+                            ui.set_width(nav_w);
                             for (i, name) in tabs.iter().enumerate() {
                                 let selected = tab == i;
                                 let resp = ui.add(
@@ -609,7 +615,7 @@ impl ApiForge {
                                         Stroke::NONE
                                     })
                                     .corner_radius(CornerRadius::same(8))
-                                    .min_size(Vec2::new(168.0, 30.0)),
+                                    .min_size(Vec2::new(nav_w, 30.0)),
                                 );
                                 if resp.clicked() {
                                     tab = i;
@@ -623,6 +629,9 @@ impl ApiForge {
                             .vline(sep.center().x, sep.y_range(), Stroke::new(1.0, crate::theme::border()));
                         ui.add_space(10.0);
                         let pane_w = (ui.available_width() - 2.0).max(220.0);
+                        let num_w = if pane_w < 460.0 { 110.0 } else { 160.0 };
+                        let field_w = (pane_w - 280.0).clamp(80.0, 240.0);
+                        let cert_w = (pane_w - 350.0).clamp(70.0, 180.0);
                         ScrollArea::vertical()
                             .id_salt("af-settings-content")
                             .max_height(pane_h)
@@ -641,32 +650,79 @@ impl ApiForge {
                                             .show(ui, |ui| {
                                                 ui.label(RichText::new("Timeout (seconds)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.timeout_secs).range(1..=600).speed(1.0))
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.timeout_secs).range(1..=600).speed(1.0))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("History limit").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.history_limit).range(0..=2000).speed(1.0))
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.history_limit).range(0..=2000).speed(1.0))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("Max displayed body bytes (0 = unlimited)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.max_display_bytes).range(0..=200_000_000).speed(10_000.0))
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.max_display_bytes).range(0..=200_000_000).speed(10_000.0))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("Stream response body to disk above (bytes, 0 = never)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.stream_threshold_bytes).range(0..=10_000_000_000u64).speed(1024.0))
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.stream_threshold_bytes).range(0..=10_000_000_000u64).speed(1024.0))
                                                     .on_hover_text(format!(
                                                         "Current limit: {}. Larger responses are saved under <data dir>/downloads/",
                                                         apiforge::http::human_size(s.stream_threshold_bytes.min(usize::MAX as u64) as usize)
                                                     ))
                                                     .changed();
                                                 ui.end_row();
+                                                ui.label(RichText::new("Retry transient errors (count)").color(crate::theme::text_dim()));
+                                                changed |= ui
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.retry_count).range(0..=10).speed(0.2))
+                                                    .changed();
+                                                ui.end_row();
+                                                ui.label(RichText::new("Retry delay (ms)").color(crate::theme::text_dim()));
+                                                changed |= ui
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.retry_delay_ms).range(0..=60_000).speed(10.0))
+                                                    .changed();
+                                                ui.end_row();
                                                 ui.label(RichText::new("Follow redirects").color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.follow_redirects).changed();
                                                 ui.end_row();
+                                                ui.label(RichText::new("Keep history (days, 0 = by count only)").color(crate::theme::text_dim()));
+                                                changed |= ui
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.keep_history_days).range(0..=3650).speed(1.0))
+                                                    .changed();
+                                                ui.end_row();
+                                                ui.label(RichText::new("Show resolved URL tooltip").color(crate::theme::text_dim()));
+                                                changed |= checkbox(ui, &mut s.show_url_tooltip).changed();
+                                                ui.end_row();
                                             });
+                                        ui.add_space(12.0);
+                                        row_label(ui, "DATA & STORAGE");
+                                        ui.add_space(4.0);
+                                        let (bytes, files) = self.store.data_dir_usage();
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{} in {} files · {}",
+                                                    apiforge::http::human_size(bytes.min(usize::MAX as u64) as usize),
+                                                    files,
+                                                    apiforge::model::data_dir().display()
+                                                ))
+                                                .size(11.0)
+                                                .color(crate::theme::text_faint()),
+                                            );
+                                        });
+                                        ui.horizontal(|ui| {
+                                            if secondary_button(ui, "Clear downloads", true).clicked() {
+                                                match self.store.clear_downloads() {
+                                                    Ok(n) => self.toast(format!("Removed {n} saved response file(s)"), ToastKind::Info),
+                                                    Err(e) => self.toast(format!("Could not clear downloads: {e}"), ToastKind::Err),
+                                                }
+                                            }
+                                            if secondary_button(ui, "Clear history", !self.store.history.is_empty()).clicked() {
+                                                self.store.history.clear();
+                                                self.touch();
+                                                self.toast("History cleared", ToastKind::Info);
+                                            }
+                                        });
                                     }
                                     1 => {
                                         row_label(ui, "THEME PRESET");
@@ -705,7 +761,7 @@ impl ApiForge {
                                                 ui.end_row();
                                                 ui.label(RichText::new("Font scale (0.75 to 1.6)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.theme.font_scale).range(0.75..=1.6).speed(0.02))
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.theme.font_scale).range(0.75..=1.6).speed(0.02))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("Compact density").color(crate::theme::text_dim()));
@@ -730,6 +786,8 @@ impl ApiForge {
                                             ("Global search", &mut s.shortcuts.global_search),
                                             ("Pin or unpin tab", &mut s.shortcuts.pin_tab),
                                             ("Open settings", &mut s.shortcuts.settings),
+                                            ("Reopen closed tab", &mut s.shortcuts.reopen_tab),
+                                            ("Quick open", &mut s.shortcuts.quick_open),
                                         ];
                                         egui::Grid::new("settings-shortcut-grid")
                                             .num_columns(2)
@@ -831,6 +889,48 @@ impl ApiForge {
                                             }
                                         }
                                     }
+                                    5 => {
+                                        row_label(ui, "ABOUT");
+                                        ui.add_space(6.0);
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "ApiForge {} · local-first API client",
+                                                env!("CARGO_PKG_VERSION")
+                                            ))
+                                            .size(13.0)
+                                            .color(crate::theme::text()),
+                                        );
+                                        ui.add_space(4.0);
+                                        ui.label(
+                                            RichText::new(
+                                                "Rust + egui + shadcn-egui. No account, no telemetry, data stays on this machine.",
+                                            )
+                                            .size(11.5)
+                                            .color(crate::theme::text_faint()),
+                                        );
+                                        ui.add_space(10.0);
+                                        if secondary_button(ui, "Open project page", true).clicked()
+                                        {
+                                            ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                                "https://github.com/Zer-0ne/apiforge",
+                                            ));
+                                        }
+                                        ui.add_space(4.0);
+                                        if secondary_button(ui, "Check releases", true).clicked() {
+                                            ui.ctx().open_url(egui::OpenUrl::new_tab(
+                                                "https://github.com/Zer-0ne/apiforge/releases",
+                                            ));
+                                        }
+                                        ui.add_space(10.0);
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "Data folder: {}",
+                                                apiforge::model::data_dir().display()
+                                            ))
+                                            .size(11.0)
+                                            .color(crate::theme::text_faint()),
+                                        );
+                                    }
                                     _ => {
                                         row_label(ui, "VAULT");
                                         ui.add_space(6.0);
@@ -840,7 +940,7 @@ impl ApiForge {
                                             .show(ui, |ui| {
                                                 ui.label(RichText::new("Vault auto-lock (seconds, 0 = never)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.vault_auto_lock_secs).range(0..=86400).speed(5.0))
+                                                    .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.vault_auto_lock_secs).range(0..=86400).speed(5.0))
                                                     .changed();
                                                 ui.end_row();
                                             });
@@ -861,11 +961,11 @@ impl ApiForge {
                                                 changed |= checkbox(ui, &mut s.insecure_tls).changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("HTTP proxy (e.g. http://127.0.0.1:8080)").color(crate::theme::text_dim()));
-                                                changed |= text_input(ui, &mut s.proxy, "no proxy", false, Some(240.0)).changed();
+                                                changed |= text_input(ui, &mut s.proxy, "no proxy", false, Some(field_w)).changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("Client certificate PEM (mTLS)").color(crate::theme::text_dim()));
                                                 ui.horizontal(|ui| {
-                                                    changed |= text_input(ui, &mut s.client_cert_path, "path/to/client.crt", false, Some(180.0)).changed();
+                                                    changed |= text_input(ui, &mut s.client_cert_path, "path/to/client.crt", false, Some(cert_w)).changed();
                                                     if secondary_button(ui, "Browse…", true).clicked() {
                                                         browse = Some(CertField::ClientCert);
                                                     }
@@ -873,7 +973,7 @@ impl ApiForge {
                                                 ui.end_row();
                                                 ui.label(RichText::new("Client key PEM (mTLS)").color(crate::theme::text_dim()));
                                                 ui.horizontal(|ui| {
-                                                    changed |= text_input(ui, &mut s.client_key_path, "path/to/client.key", false, Some(180.0)).changed();
+                                                    changed |= text_input(ui, &mut s.client_key_path, "path/to/client.key", false, Some(cert_w)).changed();
                                                     if secondary_button(ui, "Browse…", true).clicked() {
                                                         browse = Some(CertField::ClientKey);
                                                     }
@@ -881,7 +981,7 @@ impl ApiForge {
                                                 ui.end_row();
                                                 ui.label(RichText::new("Custom CA bundle PEM (extra trusted roots)").color(crate::theme::text_dim()));
                                                 ui.horizontal(|ui| {
-                                                    changed |= text_input(ui, &mut s.ca_cert_path, "path/to/ca-bundle.pem", false, Some(180.0)).changed();
+                                                    changed |= text_input(ui, &mut s.ca_cert_path, "path/to/ca-bundle.pem", false, Some(cert_w)).changed();
                                                     if secondary_button(ui, "Browse…", true).clicked() {
                                                         browse = Some(CertField::CaCert);
                                                     }
