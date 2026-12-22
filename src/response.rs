@@ -275,36 +275,34 @@ pub fn show_response(
                 toggle_wrap = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.menu_button("More…", |ui| {
+                    if ui.button("Save example").clicked() {
+                        out.save_example = true;
+                        ui.close();
+                    }
+                    if ui.button("Golden diff").clicked() {
+                        out.diff_golden = true;
+                        ui.close();
+                    }
+                    if ui.button("Save golden").clicked() {
+                        out.save_golden = true;
+                        ui.close();
+                    }
+                    if has_examples > 0 && ui.button(format!("Examples ({has_examples})")).clicked()
+                    {
+                        out.open_examples = true;
+                        ui.close();
+                    }
+                    if tab.resp_tab == RespTab::Headers && ui.button("Copy headers").clicked() {
+                        copy_headers = true;
+                        ui.close();
+                    }
+                });
                 if !spilled && ghost_button(ui, "Copy", true).clicked() {
                     copy_body = true;
                 }
                 if ghost_button(ui, "</> Code", true).clicked() {
                     out.open_code = true;
-                }
-                if ghost_button(ui, "Save golden", true)
-                    .on_hover_text("Save this response as the golden contract snapshot")
-                    .clicked()
-                {
-                    out.save_golden = true;
-                }
-                if ghost_button(ui, "Golden diff", true)
-                    .on_hover_text("Compare with the saved golden snapshot")
-                    .clicked()
-                {
-                    out.diff_golden = true;
-                }
-                if ghost_button(ui, "Save example", true).clicked() {
-                    out.save_example = true;
-                }
-                if has_examples > 0
-                    && ghost_button(ui, &format!("Examples ({has_examples})"), true).clicked()
-                {
-                    out.open_examples = true;
-                }
-                if tab.resp_tab == RespTab::Headers
-                    && ghost_button(ui, "Copy headers", true).clicked()
-                {
-                    copy_headers = true;
                 }
             });
         });

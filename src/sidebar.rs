@@ -971,7 +971,7 @@ impl ApiForge {
     }
 }
 
-fn count_reqs(nodes: &[Node]) -> usize {
+pub fn count_reqs(nodes: &[Node]) -> usize {
     nodes
         .iter()
         .map(|n| match n {

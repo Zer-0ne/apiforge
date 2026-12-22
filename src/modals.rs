@@ -641,22 +641,22 @@ impl ApiForge {
                                             .show(ui, |ui| {
                                                 ui.label(RichText::new("Timeout (seconds)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add(egui::DragValue::new(&mut s.timeout_secs).range(1..=600).speed(1.0))
+                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.timeout_secs).range(1..=600).speed(1.0))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("History limit").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add(egui::DragValue::new(&mut s.history_limit).range(0..=2000).speed(1.0))
+                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.history_limit).range(0..=2000).speed(1.0))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("Max displayed body bytes (0 = unlimited)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add(egui::DragValue::new(&mut s.max_display_bytes).range(0..=200_000_000).speed(10_000.0))
+                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.max_display_bytes).range(0..=200_000_000).speed(10_000.0))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("Stream response body to disk above (bytes, 0 = never)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add(egui::DragValue::new(&mut s.stream_threshold_bytes).range(0..=10_000_000_000u64).speed(1024.0))
+                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.stream_threshold_bytes).range(0..=10_000_000_000u64).speed(1024.0))
                                                     .on_hover_text(format!(
                                                         "Current limit: {}. Larger responses are saved under <data dir>/downloads/",
                                                         apiforge::http::human_size(s.stream_threshold_bytes.min(usize::MAX as u64) as usize)
@@ -705,7 +705,7 @@ impl ApiForge {
                                                 ui.end_row();
                                                 ui.label(RichText::new("Font scale (0.75 to 1.6)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add(egui::DragValue::new(&mut s.theme.font_scale).range(0.75..=1.6).speed(0.02))
+                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.theme.font_scale).range(0.75..=1.6).speed(0.02))
                                                     .changed();
                                                 ui.end_row();
                                                 ui.label(RichText::new("Compact density").color(crate::theme::text_dim()));
@@ -840,7 +840,7 @@ impl ApiForge {
                                             .show(ui, |ui| {
                                                 ui.label(RichText::new("Vault auto-lock (seconds, 0 = never)").color(crate::theme::text_dim()));
                                                 changed |= ui
-                                                    .add(egui::DragValue::new(&mut s.vault_auto_lock_secs).range(0..=86400).speed(5.0))
+                                                    .add_sized(Vec2::new(160.0, 26.0), egui::DragValue::new(&mut s.vault_auto_lock_secs).range(0..=86400).speed(5.0))
                                                     .changed();
                                                 ui.end_row();
                                             });

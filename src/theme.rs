@@ -37,14 +37,14 @@ pub struct Palette {
 impl Palette {
     pub fn ember() -> Palette {
         Palette {
-            bg: Color32::from_rgb(0x0A, 0x0C, 0x10),
-            bg_sidebar: Color32::from_rgb(0x0E, 0x11, 0x16),
-            bg_topbar: Color32::from_rgb(0x08, 0x0A, 0x0D),
-            bg_card: Color32::from_rgb(0x12, 0x16, 0x1C),
-            bg_input: Color32::from_rgb(0x0B, 0x0E, 0x13),
-            bg_hover: Color32::from_rgb(0x19, 0x1F, 0x28),
-            border: Color32::from_rgb(0x1B, 0x21, 0x2A),
-            border_strong: Color32::from_rgb(0x2A, 0x32, 0x3E),
+            bg: Color32::from_rgb(0x08, 0x0A, 0x0D),
+            bg_sidebar: Color32::from_rgb(0x0C, 0x0F, 0x13),
+            bg_topbar: Color32::from_rgb(0x06, 0x08, 0x0A),
+            bg_card: Color32::from_rgb(0x11, 0x14, 0x19),
+            bg_input: Color32::from_rgb(0x0A, 0x0D, 0x11),
+            bg_hover: Color32::from_rgb(0x18, 0x1D, 0x24),
+            border: Color32::from_rgb(0x1A, 0x1F, 0x26),
+            border_strong: Color32::from_rgb(0x28, 0x2F, 0x39),
             text: Color32::from_rgb(0xEC, 0xF0, 0xF5),
             text_dim: Color32::from_rgb(0x9B, 0xA6, 0xB4),
             text_faint: Color32::from_rgb(0x7B, 0x86, 0x94),

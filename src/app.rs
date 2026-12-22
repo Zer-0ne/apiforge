@@ -1801,6 +1801,8 @@ impl eframe::App for ApiForge {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
+        self.status_bar(ui);
+
         egui::Panel::top("topbar")
             .exact_size(54.0)
             .frame(
@@ -1953,6 +1955,52 @@ impl eframe::App for ApiForge {
 
         self.show_modal(&ctx);
         self.show_toast(&ctx);
+    }
+}
+
+impl ApiForge {
+    /// Slim bottom status bar: active environment, request count, app version.
+    fn status_bar(&self, ui: &mut Ui) {
+        let count = self
+            .store
+            .collections
+            .iter()
+            .map(|c| crate::sidebar::count_reqs(&c.items))
+            .sum::<usize>();
+        egui::Panel::bottom("apiforge-status")
+            .frame(
+                egui::Frame::new()
+                    .fill(crate::theme::bg_topbar())
+                    .inner_margin(Margin {
+                        left: 14,
+                        right: 14,
+                        top: 3,
+                        bottom: 3,
+                    }),
+            )
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {} requests",
+                            self.store
+                                .active_env
+                                .clone()
+                                .unwrap_or_else(|| "No environment".into()),
+                            count
+                        ))
+                        .size(10.5)
+                        .color(crate::theme::text_faint()),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("v{} · local-first", env!("CARGO_PKG_VERSION")))
+                                .size(10.5)
+                                .color(crate::theme::text_faint()),
+                        );
+                    });
+                });
+            });
     }
 }
 
