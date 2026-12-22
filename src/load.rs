@@ -262,13 +262,21 @@ pub fn run_load(
         let stop_shared = stop_shared.clone();
         handles.push(std::thread::spawn(move || {
             barrier.wait();
+            // One reqwest client per virtual user: a client per request would
+            // open a fresh TCP connection every time and overwhelm the server
+            // (Windows aborts sockets with WSAECONNABORTED under that churn).
+            let client = http::build_client(&settings, settings.timeout_secs).ok();
             let mut idx = vu % prepared.len().max(1);
             while Instant::now() < deadline && !stop_shared.load(Ordering::Relaxed) {
                 let iter_start = Instant::now();
                 let req = &prepared[idx % prepared.len()];
                 idx = idx.wrapping_add(1);
                 let t0 = Instant::now();
-                match http::send(req, &settings) {
+                let sent = match &client {
+                    Some(c) => http::send_with_client(c, req, &settings),
+                    None => http::send(req, &settings),
+                };
+                match sent {
                     Ok(resp) if resp.status < 400 => {
                         let ms = t0.elapsed().as_millis() as u64;
                         if let Ok(mut g) = latencies.lock() {

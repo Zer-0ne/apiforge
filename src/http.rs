@@ -685,11 +685,25 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
         return crate::http3::send(prepared, settings);
     }
     let client = build_client(settings, settings.timeout_secs)?;
+    send_with_client(&client, prepared, settings)
+}
+
+/// Execute a prepared request on an existing client, so callers that send
+/// repeatedly (load tests, runners) reuse connections instead of opening a
+/// new pool per request.
+pub fn send_with_client(
+    client: &reqwest::blocking::Client,
+    prepared: &PreparedRequest,
+    settings: &Settings,
+) -> Result<HttpResponse, String> {
+    if settings.http3 && prepared.url.trim_start().starts_with("https://") {
+        return crate::http3::send(prepared, settings);
+    }
     let started = Instant::now();
     if let Some(cred) = &prepared.ntlm {
         let type1_b64 = auth::base64_encode(&auth::ntlm_type1_message());
         let type1_auth = format!("NTLM {type1_b64}");
-        let first = send_once_retry(&client, prepared, Some(&type1_auth), settings)?;
+        let first = send_once_retry(client, prepared, Some(&type1_auth), settings)?;
         if first.status() == reqwest::StatusCode::UNAUTHORIZED {
             if let Some(www) = first
                 .headers()
@@ -710,7 +724,7 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
                                 )?;
                                 let authz = format!("NTLM {}", auth::base64_encode(&type3));
                                 let second =
-                                    send_once_retry(&client, prepared, Some(&authz), settings)?;
+                                    send_once_retry(client, prepared, Some(&authz), settings)?;
                                 return to_http_response(
                                     second,
                                     started,
@@ -725,7 +739,7 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
         }
         return to_http_response(first, started, settings.stream_threshold_bytes);
     }
-    let first = send_once_retry(&client, prepared, None, settings)?;
+    let first = send_once_retry(client, prepared, None, settings)?;
     if let Some(cred) = &prepared.digest {
         if first.status() == reqwest::StatusCode::UNAUTHORIZED {
             if let Some(www) = first
@@ -746,8 +760,7 @@ pub fn send(prepared: &PreparedRequest, settings: &Settings) -> Result<HttpRespo
                         if let Some(authz) =
                             auth::digest_authorization(cred, &prepared.method, &uri, &www)
                         {
-                            let second =
-                                send_once_retry(&client, prepared, Some(&authz), settings)?;
+                            let second = send_once_retry(client, prepared, Some(&authz), settings)?;
                             return to_http_response(
                                 second,
                                 started,
