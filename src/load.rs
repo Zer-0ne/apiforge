@@ -384,6 +384,7 @@ mod tests {
                 match listener.accept() {
                     Ok((mut sock, _)) => {
                         let _ = sock.set_read_timeout(Some(Duration::from_secs(1)));
+                        let _ = sock.set_nodelay(true);
                         // Handle several keep-alive requests per connection.
                         loop {
                             let mut buf = [0u8; 1024];
@@ -394,7 +395,7 @@ mod tests {
                             let _ = n;
                             let body = r#"{"ok":true}"#;
                             let resp = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{}",
                             body.len(),
                             body
                         );

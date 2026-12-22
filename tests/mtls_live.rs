@@ -241,7 +241,7 @@ fn live_mtls_succeeds_with_custom_ca_and_client_cert() {
     // failing so the assertion tests mTLS, not close-race timing.
     let mut resp = None;
     let mut last_err = String::new();
-    for _ in 0..3 {
+    for attempt in 0..10 {
         match http::send(&prepared, &settings) {
             Ok(r) => {
                 resp = Some(r);
@@ -249,7 +249,7 @@ fn live_mtls_succeeds_with_custom_ca_and_client_cert() {
             }
             Err(e) => {
                 last_err = e;
-                std::thread::sleep(Duration::from_millis(50));
+                std::thread::sleep(Duration::from_millis(100 * (attempt + 1)));
             }
         }
     }
