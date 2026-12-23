@@ -8,6 +8,11 @@ API work without Electron, login walls, telemetry or paid tiers.
 > Status: **v0.1.0** (initial open-source release). Linux is the most-tested platform; macOS and
 > Windows builds are wired into CI and need community smoke-testing.
 
+![ApiForge request workspace](docs/screenshots/01-request-workspace.png)
+
+_A native Rust workspace: collections, request editor and response viewer in one window. More
+screenshots in [docs/MEDIA.md](docs/MEDIA.md)._
+
 ## Why ApiForge
 - **Native & light**: Rust + egui, GPU-friendly immediate UI, no bundled browser.
 - **Local-first & private**: workspaces, history, environments and cookies are plain JSON files on
@@ -219,6 +224,21 @@ Measured on the dev machine (Linux, i7-13700HX), release build — see
   `APIFORGE_VAULT_PASSPHRASE` for CLI runs); no OS keychain/hardware-key integration yet.
   Vault redaction covers workspace bundles and store serialisation, not arbitrary text copied
   out of a response body.
+
+## Documentation
+
+Full index: [docs/INDEX.md](docs/INDEX.md).
+
+- [Quickstart](docs/QUICKSTART.md): first request in five minutes.
+- [Architecture](docs/ARCHITECTURE.md): modules and request lifecycle.
+- [Design system](docs/DESIGN_SYSTEM.md): tokens, components, responsive rules.
+- [Data model](docs/DATA_MODEL.md): store schema, settings, vault format.
+- [CLI reference](docs/CLI.md): commands, flags, exit codes.
+- [Security model](docs/SECURITY_MODEL.md): threat model and limits.
+- [Testing](docs/TESTING.md), [Performance](docs/PERFORMANCE.md), [Benchmarks](docs/BENCHMARKS.md).
+- [Comparison](docs/COMPARISON.md): ApiForge vs Postman, Insomnia, Bruno, Hoppscotch.
+- [Roadmap](docs/ROADMAP.md), [Troubleshooting](docs/TROUBLESHOOTING.md), [Glossary](docs/GLOSSARY.md).
+- [Media kit](docs/MEDIA.md): screenshots, social preview, demo video plan.
 
 ## Development
 ```bash
