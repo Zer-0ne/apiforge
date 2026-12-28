@@ -52,36 +52,36 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if very_narrow {
                 ui.menu_button("⋯", |ui| {
-                    if ui.button("Save request").clicked() {
+                    if ui.button(crate::i18n::t("Save request")).clicked() {
                         out.save = true;
                         ui.close();
                     }
-                    if ui.button("Open SSE stream").clicked() {
+                    if ui.button(crate::i18n::t("Open SSE stream")).clicked() {
                         out.sse = true;
                         ui.close();
                     }
                 });
             } else {
-                if secondary_button(ui, "Save", can_save).clicked() {
+                if secondary_button(ui, crate::i18n::t("Save"), can_save).clicked() {
                     out.save = true;
                 }
-                if secondary_button(ui, "SSE", !tab.spec.url.trim().is_empty())
-                    .on_hover_text(
+                if secondary_button(ui, crate::i18n::t("SSE"), !tab.spec.url.trim().is_empty())
+                    .on_hover_text(crate::i18n::t(
                         "Open a live text/event-stream for this request (Server-Sent Events)",
-                    )
+                    ))
                     .clicked()
                 {
                     out.sse = true;
                 }
             }
             if tab.inflight.is_some() {
-                let _ = brand_button(ui, "Sending…", false);
+                let _ = brand_button(ui, crate::i18n::t("Sending…"), false);
                 ui.add(
                     egui::Spinner::new()
                         .size(15.0)
                         .color(crate::theme::accent()),
                 );
-            } else if brand_button(ui, "Send", true).clicked() {
+            } else if brand_button(ui, crate::i18n::t("Send"), true).clicked() {
                 out.send = true;
             }
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -140,7 +140,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
         } else {
             chip(ui, "DRAFT", crate::theme::text_dim());
             ui.label(
-                RichText::new("Not saved to a collection")
+                RichText::new(crate::i18n::t("Not saved to a collection"))
                     .size(11.5)
                     .color(crate::theme::text_faint()),
             );
@@ -152,7 +152,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                     &apiforge::keys::pretty_shortcut(&store.settings.shortcuts.new_tab),
                 );
                 ui.label(
-                    RichText::new("new tab")
+                    RichText::new(crate::i18n::t("new tab"))
                         .size(10.5)
                         .color(crate::theme::text_faint()),
                 );
@@ -162,7 +162,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                     &apiforge::keys::pretty_shortcut(&store.settings.shortcuts.save),
                 );
                 ui.label(
-                    RichText::new("save")
+                    RichText::new(crate::i18n::t("save"))
                         .size(10.5)
                         .color(crate::theme::text_faint()),
                 );
@@ -172,7 +172,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                     &apiforge::keys::pretty_shortcut(&store.settings.shortcuts.send),
                 );
                 ui.label(
-                    RichText::new("send")
+                    RichText::new(crate::i18n::t("send"))
                         .size(10.5)
                         .color(crate::theme::text_faint()),
                 );
@@ -259,7 +259,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
 fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
     ui.label(
         RichText::new(
-            "Query parameters are appended to the URL. Uncheck a row to leave it out of the request.",
+            crate::i18n::t("Query parameters are appended to the URL. Uncheck a row to leave it out of the request."),
         )
         .size(12.0)
         .color(crate::theme::text_faint()),
@@ -280,7 +280,7 @@ fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
     }
     if !spec.path_vars.is_empty() {
         ui.add_space(12.0);
-        section_label(ui, "PATH VARIABLES");
+        section_label(ui, crate::i18n::t("PATH VARIABLES"));
         ui.add_space(4.0);
         kv_editor(ui, &mut spec.path_vars, "name", "value", false);
     }
@@ -291,7 +291,7 @@ fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
 
 fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: &Settings) {
     ui.label(
-        RichText::new("Auth is applied when sending. An explicit Authorization header in Headers overrides it. Scripts and variables like {{token}} work here too.")
+        RichText::new(crate::i18n::t("Auth is applied when sending. An explicit Authorization header in Headers overrides it. Scripts and variables like {{token}} work here too."))
             .size(12.0)
             .color(crate::theme::text_faint()),
     );
@@ -325,9 +325,9 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
     }
     ui.add_space(8.0);
     ui.label(
-        RichText::new(
+        RichText::new(crate::i18n::t(
             "Collection/folder level auth and scripts: right-click a collection or folder → Edit.",
-        )
+        ))
         .size(11.0)
         .color(crate::theme::text_faint()),
     );
@@ -335,7 +335,7 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
 
 fn show_headers(ui: &mut Ui, spec: &mut RequestSpec) {
     ui.label(
-        RichText::new("Headers sent with the request. Auth adds Authorization automatically; an explicit header here wins. Content-Type/Length/Host are managed by the client.")
+        RichText::new(crate::i18n::t("Headers sent with the request. Auth adds Authorization automatically; an explicit header here wins. Content-Type/Length/Host are managed by the client."))
             .size(12.0)
             .color(crate::theme::text_faint()),
     );
@@ -416,15 +416,19 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
     match &mut spec.body {
         Body::None => {
             ui.label(
-                RichText::new("This request has no body. Pick a mode above.")
-                    .size(12.0)
-                    .color(crate::theme::text_faint()),
+                RichText::new(crate::i18n::t(
+                    "This request has no body. Pick a mode above.",
+                ))
+                .size(12.0)
+                .color(crate::theme::text_faint()),
             );
         }
         Body::Raw { lang, text } => {
             if *lang == RawLang::Json {
                 ui.horizontal(|ui| {
-                    if ghost_button(ui, "Format JSON", !text.trim().is_empty()).clicked() {
+                    if ghost_button(ui, crate::i18n::t("Format JSON"), !text.trim().is_empty())
+                        .clicked()
+                    {
                         if let Some(p) = jsonfmt::pretty_json(text) {
                             *text = p
                         }
@@ -450,7 +454,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             kv_editor(ui, rows, "key", "value", false);
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Sent as application/x-www-form-urlencoded.")
+                RichText::new(crate::i18n::t("Sent as application/x-www-form-urlencoded."))
                     .size(11.5)
                     .color(crate::theme::text_faint()),
             );
@@ -459,7 +463,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             form_editor(ui, rows);
             ui.add_space(4.0);
             ui.label(
-                RichText::new("multipart/form-data. Toggle File to send a file part (value = path on disk); optional content-type per part.")
+                RichText::new(crate::i18n::t("multipart/form-data. Toggle File to send a file part (value = path on disk); optional content-type per part."))
                     .size(11.5)
                     .color(crate::theme::text_faint()),
             );
@@ -469,31 +473,33 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             text_input(ui, path, "/path/to/file.bin", true, Some(w));
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Raw file bytes sent as application/octet-stream.")
-                    .size(11.5)
-                    .color(crate::theme::text_faint()),
+                RichText::new(crate::i18n::t(
+                    "Raw file bytes sent as application/octet-stream.",
+                ))
+                .size(11.5)
+                .color(crate::theme::text_faint()),
             );
         }
         Body::Graphql { query, variables } => {
             ui.horizontal(|ui| {
-                if secondary_button(ui, "Introspect schema", true)
-                    .on_hover_text("POST an introspection query to this tab's URL with its headers/auth, then browse queries, mutations and types")
+                if secondary_button(ui, crate::i18n::t("Introspect schema"), true)
+                    .on_hover_text(crate::i18n::t("POST an introspection query to this tab's URL with its headers/auth, then browse queries, mutations and types"))
                     .clicked()
                 {
                     introspect = true;
                 }
                 ui.label(
-                    RichText::new("Fetch the schema from the endpoint and insert queries/mutations with variables.")
+                    RichText::new(crate::i18n::t("Fetch the schema from the endpoint and insert queries/mutations with variables."))
                         .size(11.5)
                         .color(crate::theme::text_faint()),
                 );
             });
             ui.add_space(8.0);
-            section_label(ui, "QUERY");
+            section_label(ui, crate::i18n::t("QUERY"));
             ui.add_space(3.0);
             code_editor(ui, query, "query {\n  …\n}", 9);
             ui.add_space(8.0);
-            section_label(ui, "VARIABLES (JSON)");
+            section_label(ui, crate::i18n::t("VARIABLES (JSON)"));
             ui.add_space(3.0);
             code_editor(ui, variables, "{}", 4);
             if !variables.trim().is_empty() && !jsonfmt::is_valid_json(variables) {
@@ -507,7 +513,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
 
 fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
     ui.label(
-        RichText::new("DESCRIPTION")
+        RichText::new(crate::i18n::t("DESCRIPTION"))
             .font(FontId::new(10.5, semibold_family()))
             .color(crate::theme::text_faint()),
     );
@@ -540,7 +546,7 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
 
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("JavaScript with the Postman-style pm.* API: pm.test, pm.expect, pm.response, pm.request, pm.environment/collectionVariables/globals/variables/iterationData, pm.sendRequest, console.log.")
+            RichText::new(crate::i18n::t("JavaScript with the Postman-style pm.* API: pm.test, pm.expect, pm.response, pm.request, pm.environment/collectionVariables/globals/variables/iterationData, pm.sendRequest, console.log."))
                 .size(11.5)
                 .color(crate::theme::text_faint()),
         );
@@ -555,11 +561,11 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ghost_button(ui, "+ Insert auth header snippet", true).clicked()
+            if ghost_button(ui, crate::i18n::t("+ Insert auth header snippet"), true).clicked()
                 && tab.spec.scripts.pre_request.is_empty() {
                     tab.spec.scripts.pre_request = "const token = pm.environment.get(\"token\");\nif (token) {\n  pm.request.headers.upsert({ key: \"Authorization\", value: \"Bearer \" + token });\n}\n".into();
                 }
-            if ghost_button(ui, "+ Insert timestamp snippet", true).clicked()
+            if ghost_button(ui, crate::i18n::t("+ Insert timestamp snippet"), true).clicked()
                 && !tab.spec.scripts.pre_request.contains("{{$timestamp}}") && tab.spec.scripts.pre_request.is_empty() {
                     tab.spec.scripts.pre_request = "pm.variables.set(\"ts\", String(Math.floor(Date.now() / 1000)));\n".into();
                 }
@@ -573,12 +579,12 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
         );
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            if ghost_button(ui, "+ Status 200 test", true).clicked() && !tab.spec.scripts.post_response.contains("to.have.status") {
+            if ghost_button(ui, crate::i18n::t("+ Status 200 test"), true).clicked() && !tab.spec.scripts.post_response.contains("to.have.status") {
                 let add = "pm.test(\"Status is 200\", function () {\n  pm.response.to.have.status(200);\n});\n";
                 tab.spec.scripts.post_response.push_str(if tab.spec.scripts.post_response.is_empty() { "" } else { "\n" });
                 tab.spec.scripts.post_response.push_str(add);
             }
-            if ghost_button(ui, "+ Save response value to env", true).clicked() && !tab.spec.scripts.post_response.contains("pm.environment.set") {
+            if ghost_button(ui, crate::i18n::t("+ Save response value to env"), true).clicked() && !tab.spec.scripts.post_response.contains("pm.environment.set") {
                 let add = "// save a JSON field into an environment variable:\n// pm.environment.set(\"token\", pm.response.json().token);\n";
                 tab.spec.scripts.post_response.push_str(if tab.spec.scripts.post_response.is_empty() { "" } else { "\n" });
                 tab.spec.scripts.post_response.push_str(add);
@@ -587,7 +593,7 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
     }
     ui.add_space(8.0);
     ui.label(
-        RichText::new("Test results appear in the response Tests tab after sending. Variables set with pm.environment.set / pm.collectionVariables.set / pm.globals.set are saved when the request completes.")
+        RichText::new(crate::i18n::t("Test results appear in the response Tests tab after sending. Variables set with pm.environment.set / pm.collectionVariables.set / pm.globals.set are saved when the request completes."))
             .size(11.0)
             .color(crate::theme::text_faint()),
     );
