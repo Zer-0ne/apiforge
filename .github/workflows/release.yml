@@ -3,6 +3,12 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to (re)build (e.g. v0.1.0)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -17,15 +23,19 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             archive: apiforge-linux-x86_64.tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: apiforge-macos-aarch64.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             archive: apiforge-windows-x86_64.zip
+    # The macOS (aarch64-apple-darwin) build lives in release-macos.yml: GitHub-hosted macOS
+    # runners are frequently unavailable since Nov 2026 and the job gets cancelled before any
+    # step runs (actions/runner#4833), which marked the whole release failed. Keeping it in a
+    # separate dispatchable workflow lets tag releases stay green; run that workflow manually
+    # (`gh workflow run release-macos.yml -f tag=vX.Y.Z`) when a runner is available.
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -51,5 +61,6 @@ jobs:
           Compress-Archive -Path dist\* -DestinationPath "${{ matrix.archive }}"
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: ${{ matrix.archive }}
           generate_release_notes: true

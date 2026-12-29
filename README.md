@@ -282,6 +282,12 @@ cargo build --release --locked
 python3 scripts/gui-clickthrough.py --skip-build --bin target/release/apiforge
 ```
 
+The modal readiness regression tests run without X11, Xvfb or Tesseract:
+
+```bash
+python3 -m unittest discover -s scripts -p 'test_gui_readiness.py'
+```
+
 The harness uses a temporary profile and a loopback server. Screenshots, OCR output, and
 `report.txt` go to `~/.hermes/cache/qa-artifacts/` by default. The manual **GUI QA** workflow
 in GitHub Actions uploads the same evidence, including on assertion failures.

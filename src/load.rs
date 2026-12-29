@@ -273,10 +273,20 @@ pub fn run_load(
                 let req = &prepared[idx % prepared.len()];
                 idx = idx.wrapping_add(1);
                 let t0 = Instant::now();
-                let sent = match &client {
+                let mut sent = match &client {
                     Some(c) => http::send_with_client(c, req, &settings),
                     None => http::send(req, &settings),
                 };
+                if sent.is_err() && Instant::now() < deadline {
+                    // Windows aborts pooled sockets under churn (WSAECONNABORTED); one
+                    // immediate retry on a fresh connection avoids counting that as a
+                    // failed request. A real outage still fails on the retry.
+                    client = http::build_client(&settings, settings.timeout_secs).ok();
+                    sent = match &client {
+                        Some(c) => http::send_with_client(c, req, &settings),
+                        None => http::send(req, &settings),
+                    };
+                }
                 match sent {
                     Ok(resp) if resp.status < 400 => {
                         let ms = t0.elapsed().as_millis() as u64;
