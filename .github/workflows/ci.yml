@@ -18,6 +18,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: GUI readiness unit tests
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s scripts -p 'test_gui_readiness.py'
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         run: |

@@ -36,6 +36,8 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from gui_readiness import stable_frame, wait_for_text
+
 # ---------------------------------------------------------------------------
 # X11 / XTest bindings (ctypes)
 # ---------------------------------------------------------------------------
@@ -334,9 +336,9 @@ class OCR:
         self.compact = compact(text)
         self.fallback = fallback
 
-    def retry(self):
+    def retry(self, deadline=None):
         if callable(self.fallback):
-            self.fallback = self.fallback()
+            self.fallback = self.fallback(deadline)
         return self.fallback
 
     def find(self, needle, exact=False, ymin=None, ymax=None, xmin=None, xmax=None, nth=0):
@@ -366,14 +368,14 @@ class OCR:
             return other.find(needle, exact, ymin, ymax, xmin, xmax, nth) if other else None
         return hits[nth]
 
-    def has(self, phrase):
+    def has(self, phrase, deadline=None):
         if normalize(phrase) in self.norm or compact(phrase) in self.compact:
             return True
-        other = self.retry()
-        return other is not None and other.has(phrase)
+        other = self.retry(deadline)
+        return other is not None and other.has(phrase, deadline)
 
-    def missing(self, phrases):
-        return [p for p in phrases if not self.has(p)]
+    def missing(self, phrases, deadline=None):
+        return [p for p in phrases if not self.has(p, deadline)]
 
 
 def normalize(s):
@@ -413,7 +415,7 @@ def parse_tsv(path, scale=1.0):
     return words
 
 
-def ocr_image(png_path, tsv_base, scale=2.0, psm=11, threshold=False):
+def ocr_image(png_path, tsv_base, scale=2.0, psm=11, threshold=False, deadline=None):
     """Run tesseract on png_path; returns OCR snapshot."""
     if HAVE_PIL:
         im = Image.open(png_path).convert("RGB")
@@ -432,30 +434,26 @@ def ocr_image(png_path, tsv_base, scale=2.0, psm=11, threshold=False):
         scale = 1.0
     tsv = f"{tsv_base}.tsv"
     txt = f"{tsv_base}.txt"
-    subprocess.run(
-        ["tesseract", src, tsv_base, "--psm", str(psm), "tsv", "txt"],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        env={**os.environ, "OMP_THREAD_LIMIT": "1"}, timeout=15,
-    )
+    timeout = 15 if deadline is None else min(15, deadline - time.monotonic())
+    if timeout <= 0:
+        raise TimeoutError("OCR readiness deadline exceeded")
+    try:
+        subprocess.run(
+            ["tesseract", src, tsv_base, "--psm", str(psm), "tsv", "txt"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"}, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        if deadline is None:
+            raise
+        raise TimeoutError("OCR readiness deadline exceeded") from exc
     words = parse_tsv(tsv, scale=scale)
     text = Path(txt).read_text(encoding="utf-8", errors="replace") if Path(txt).exists() else ""
     fallback = None
     if psm == 11:
-        fallback = lambda: ocr_image(png_path, f"{tsv_base}-fallback", scale, 6, True)
+        fallback = lambda deadline=None: ocr_image(
+            png_path, f"{tsv_base}-fallback", scale, 6, True, deadline)
     return OCR(words, text, png_path, tsv, fallback)
-
-
-def stable_frame(grab, timeout=5.0):
-    """Wait for two equal frames; fail visibly instead of OCRing an animation."""
-    deadline = time.monotonic() + timeout
-    previous = None
-    while time.monotonic() < deadline:
-        time.sleep(0.2)
-        frame = grab()
-        if frame == previous:
-            return frame
-        previous = frame
-    raise RuntimeError("UI did not settle within 5s")
 
 
 class LocalResponse(BaseHTTPRequestHandler):
@@ -517,6 +515,7 @@ class Harness:
         self.step_no = 0
         self.ocr_cache = {}
         self._last = None  # last (png_path, ocr)
+        self._last_capture = None
         self.live = None  # most recent OCR for the current screen state
         self.server = None
 
@@ -620,7 +619,7 @@ class Harness:
         shutil.rmtree(self.home_dir, ignore_errors=True)
 
     # -- screenshot / OCR ---------------------------------------------------
-    def snap(self, tag, fresh=True):
+    def snap(self, tag, fresh=True, deadline=None):
         """Capture a screenshot + OCR. Caches by tag unless fresh."""
         if not fresh and tag in self.ocr_cache:
             return self.ocr_cache[tag]
@@ -628,16 +627,27 @@ class Harness:
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", tag)[:60]
         png = self.art_root / f"{self.step_no:02d}-{safe}.png"
         base = self.art_root / f"{self.step_no:02d}-{safe}"
-        w, h, rgb = stable_frame(self.x.grab)
+        timeout = 5.0 if deadline is None else deadline - time.monotonic()
+        if timeout <= 0:
+            raise TimeoutError("Screenshot readiness deadline exceeded")
+        w, h, rgb = stable_frame(self.x.grab, timeout=timeout)
         if HAVE_PIL:
             Image.frombytes("RGB", (w, h), rgb).save(png)
         else:
             write_png_stdlib(png, w, h, rgb)
-        ocr = ocr_image(str(png), str(base))
+        self._last_capture = png
+        ocr = ocr_image(str(png), str(base), deadline=deadline)
         self.ocr_cache[tag] = ocr
         self._last = (png, ocr)
         self.live = ocr
         return ocr
+
+    def wait_for_text(self, tag, expect, timeout=10.0):
+        """Use fresh screenshots, not the cached or merely stable prior UI."""
+        return wait_for_text(
+            lambda deadline: self.snap(tag, fresh=True, deadline=deadline),
+            expect, timeout=timeout,
+        )
 
     def invalidate(self):
         self.live = None
@@ -670,9 +680,10 @@ class Harness:
 
     # -- step recording -----------------------------------------------------
     def record(self, name, status, detail="", artifacts=()):
-        if not artifacts and self._last:
-            png, ocr = self._last
-            artifacts = (png, ocr.tsv_path)
+        if not artifacts and self._last_capture:
+            artifacts = (self._last_capture,)
+            if self._last and self._last[0] == self._last_capture:
+                artifacts += (self._last[1].tsv_path,)
         self.results.append(StepResult(name, status, detail, artifacts))
         icon = {"PASS": "PASS", "FAIL": "FAIL", "SKIP": "SKIP"}[status]
         print(f"[{icon}] {name}" + (f" — {detail}" if detail else ""))
@@ -706,13 +717,10 @@ class Harness:
                     raise RuntimeError(f"button {button!r} not visible in OCR")
                 self.click_xy(w["x"], w["y"])
                 time.sleep(0.5)
-                ocr = self.snap(f"modal-{name}")
+                ocr = self.wait_for_text(f"modal-{name}", expect)
                 self.last_modal_ocr = ocr
-                if not ocr.missing(expect):
-                    return self.record(name, "PASS", f"modal {title!r} opened with {len(expect)} labels",
-                                       [ocr.png_path, ocr.tsv_path])
-                if attempt == attempts:
-                    return self.check(name, ocr, expect)
+                return self.record(name, "PASS", f"modal {title!r} opened with {len(expect)} labels",
+                                   [ocr.png_path, ocr.tsv_path])
             except Exception as e:  # noqa: BLE001
                 if attempt == attempts:
                     return self.record(name, "FAIL", f"exception: {e}")
@@ -879,12 +887,12 @@ class Harness:
                 raise RuntimeError("'Share / Import workspace…' item not found in menu")
             self.click_xy(item["x"], item["y"])
             time.sleep(0.6)
-            ocr = self.snap("share-modal")
             expect = [
                 "Share / Import workspace", "SHARE LINK", "ENCRYPT TO", "RELAYS",
                 "Publish to Nostr", "Import as new workspace", "Copy share link",
                 "Copy bundle JSON",
             ]
+            ocr = self.wait_for_text("share-modal", expect)
             self.check("share: modal opens with export/share + import controls", ocr, expect)
         except Exception as e:  # noqa: BLE001
             self.record("share: modal opens with export/share + import controls", "FAIL", str(e))
