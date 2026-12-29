@@ -19,6 +19,11 @@ jobs:
         # turning every run red. Use the dispatchable "CI (macOS)" workflow when capacity is back.
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    # Windows hosted runners flap on loopback tests (#1 live mTLS, #20 cli load,
+    # proxy::tests::get_through_proxy_returns_origin_body... WSAECONNABORTED 10053).
+    # Keep the job for visibility but let ubuntu gate the run until those flakes are
+    # fixed, so one flaky Windows socket cannot turn every PR/push run red.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux desktop build dependencies
