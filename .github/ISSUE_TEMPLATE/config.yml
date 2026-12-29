@@ -1,0 +1,10 @@
+contact_links:
+  - name: Question or idea (Discussions)
+    url: https://github.com/Zer-0ne/apiforge/discussions
+    about: Ask usage questions, share setups or discuss a feature before opening an issue.
+  - name: Good first issues
+    url: https://github.com/Zer-0ne/apiforge/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22
+    about: Small, well-scoped tasks with Context / What to do / Acceptance criteria / Files — claim one with a comment.
+  - name: Report a security vulnerability (private)
+    url: https://github.com/Zer-0ne/apiforge/security/advisories/new
+    about: Report vulnerabilities privately, never in a public issue.

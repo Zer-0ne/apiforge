@@ -1,0 +1,45 @@
+name: Feature request
+description: Suggest a new capability or an improvement
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ApiForge is local-first: no hosted accounts, telemetry or paid tiers. Requests that need a server-only feature
+        may not fit — see the README "Not implemented (honest scope)" before opening.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do that ApiForge does not support today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How could this work in the app, CLI or sharing flow?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Protocols (REST / GraphQL / gRPC / WS / Socket.IO / MQTT / SSE / SOAP)
+        - Auth (OAuth, mTLS, NTLM, keys, vault)
+        - Proxy / HTTP/3
+        - Workspaces / Nostr sharing
+        - Import / export
+        - UI / accessibility
+        - QA / tests / benchmarks
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Would you like to implement it?
+      options:
+        - label: I can open a PR for this (a maintainer will link the issue and give pointers)

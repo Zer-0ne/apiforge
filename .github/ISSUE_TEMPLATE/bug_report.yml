@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work the way it should
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not paste API keys, tokens, secrets or private request bodies.
+        For a security vulnerability use the private channel in SECURITY.md instead of a public issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: A clear description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. open ...
+        2. send ...
+        3. see ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ApiForge version
+      description: Output of `apiforge --version` (or the release tag / commit).
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options:
+        - Linux (X11 / Wayland)
+        - macOS
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Terminal output, app logs, or screenshots if useful. Redact secrets first.
