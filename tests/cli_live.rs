@@ -496,7 +496,8 @@ fn cli_flow_and_load_subcommands() {
     assert_eq!(
         out.status.code(),
         Some(0),
-        "stderr={}",
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
     let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("load JSON");

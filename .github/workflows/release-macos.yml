@@ -1,0 +1,36 @@
+name: Release (macOS)
+
+# Kept out of release.yml because GitHub-hosted macOS runners are frequently unavailable
+# since Nov 2026 (actions/runner#4833) and the cancelled job failed the whole release run.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build the macOS asset for (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    name: Release build (aarch64-apple-darwin)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Package (macOS)
+        run: |
+          mkdir -p dist
+          cp target/release/apiforge dist/apiforge
+          cp README.md LICENSE dist/
+          tar -czf apiforge-macos-aarch64.tar.gz -C dist .
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: apiforge-macos-aarch64.tar.gz
