@@ -1,0 +1,24 @@
+name: CI (macOS)
+
+# Kept out of ci.yml: GitHub-hosted macOS runners are unavailable often enough that the job
+# is cancelled after ~15 idle minutes (actions/runner#4833). Dispatch when a runner is free:
+#   gh workflow run ci-macos.yml
+on:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: fmt + clippy + tests (macos-latest)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
