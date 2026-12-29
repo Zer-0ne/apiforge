@@ -23,18 +23,15 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             archive: apiforge-linux-x86_64.tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            archive: apiforge-macos-aarch64.tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             archive: apiforge-windows-x86_64.zip
+    # The macOS (aarch64-apple-darwin) build lives in release-macos.yml: GitHub-hosted macOS
+    # runners are frequently unavailable since Nov 2026 and the job gets cancelled before any
+    # step runs (actions/runner#4833), which marked the whole release failed. Keeping it in a
+    # separate dispatchable workflow lets tag releases stay green; run that workflow manually
+    # (`gh workflow run release-macos.yml -f tag=vX.Y.Z`) when a runner is available.
     runs-on: ${{ matrix.os }}
-    # GitHub-hosted macOS runners are frequently unavailable since Nov 2026: the job sits
-    # queued ~15 minutes and is cancelled before any step runs (actions/runner#4833).
-    # Keep the macOS asset best-effort so a runner outage does not fail the whole release;
-    # re-dispatch this workflow (tag input) once capacity is back to upload the missing asset.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
