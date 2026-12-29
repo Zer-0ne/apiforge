@@ -30,6 +30,11 @@ jobs:
             target: x86_64-pc-windows-msvc
             archive: apiforge-windows-x86_64.zip
     runs-on: ${{ matrix.os }}
+    # GitHub-hosted macOS runners are frequently unavailable since Nov 2026: the job sits
+    # queued ~15 minutes and is cancelled before any step runs (actions/runner#4833).
+    # Keep the macOS asset best-effort so a runner outage does not fail the whole release;
+    # re-dispatch this workflow (tag input) once capacity is back to upload the missing asset.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
