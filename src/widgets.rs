@@ -20,20 +20,24 @@ fn pointer(ui: &Ui, resp: &Response, enabled: bool) {
 
 /// Filled ember button used for the primary action (Send / Save in dialogs).
 pub fn brand_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    ui.add_enabled(
+    let resp = ui.add_enabled(
         enabled,
         ShadcnButton::new(label).size(ShadcnButtonSize::Default),
-    )
+    );
+    pointer(ui, &resp, enabled);
+    resp
 }
 
 /// Outlined button for secondary actions.
 pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    ui.add_enabled(
+    let resp = ui.add_enabled(
         enabled,
         ShadcnButton::new(label)
             .variant(ShadcnButtonVariant::Outline)
             .size(ShadcnButtonSize::Default),
-    )
+    );
+    pointer(ui, &resp, enabled);
+    resp
 }
 
 /// Small keyboard keycap, e.g. Ctrl+Enter.
@@ -43,12 +47,14 @@ pub fn kbd(ui: &mut Ui, label: &str) -> Response {
 
 /// Text-only button that lights up on hover.
 pub fn ghost_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    ui.add_enabled(
+    let resp = ui.add_enabled(
         enabled,
         ShadcnButton::new(label)
             .variant(ShadcnButtonVariant::Ghost)
             .size(ShadcnButtonSize::Sm),
-    )
+    );
+    pointer(ui, &resp, enabled);
+    resp
 }
 
 /// Square icon-sized button (28x28) with a text glyph.

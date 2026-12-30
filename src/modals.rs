@@ -644,6 +644,7 @@ impl ApiForge {
                                     .corner_radius(CornerRadius::same(8))
                                     .min_size(Vec2::new(nav_w, 30.0)),
                                 );
+                                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
                                 if resp.clicked() {
                                     tab = i;
                                 }
