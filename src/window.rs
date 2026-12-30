@@ -2,6 +2,7 @@
 
 use eframe::egui;
 use std::path::PathBuf;
+use std::sync::{Mutex, PoisonError};
 
 const MIN_SIZE: [f32; 2] = [640.0, 480.0];
 const DEFAULT: Geometry = Geometry {
@@ -14,6 +15,8 @@ pub struct Geometry {
     pub size: [f32; 2],
     pub maximized: bool,
 }
+
+static CURRENT: Mutex<Option<Geometry>> = Mutex::new(None);
 
 fn path() -> PathBuf {
     apiforge::model::data_dir().join("window")
@@ -50,10 +53,8 @@ pub fn track(ctx: &egui::Context) {
             v.close_requested(),
         )
     });
-    let id = egui::Id::new("window-geometry");
-    let mut geometry = ctx
-        .data(|d| d.get_temp::<Geometry>(id))
-        .unwrap_or_else(load);
+    let mut current = CURRENT.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut geometry = current.unwrap_or_else(load);
     if !minimized {
         geometry.maximized = maximized;
         // Keep the restored size while maximized, so un-maximizing gives it back.
@@ -62,7 +63,7 @@ pub fn track(ctx: &egui::Context) {
             geometry.size = [size.x, size.y];
         }
     }
-    ctx.data_mut(|d| d.insert_temp(id, geometry));
+    *current = Some(geometry);
     if closing {
         // A failed write only loses the preference.
         let _ = std::fs::write(
