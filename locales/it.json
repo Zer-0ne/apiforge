@@ -498,5 +498,10 @@
   "SUBSCRIBE": "ISCRIVITI",
   "VARIABLES": "VARIABILI",
   "VARIABLES (available via {{name}} in this collection/folder)": "VARIABILI (tramite {{name}} in questa raccolta/cartella)",
-  "WSDL URL": "URL WSDL"
+  "WSDL URL": "URL WSDL",
+  "English": "Inglese",
+  "French": "Francese",
+  "German": "Tedesco",
+  "Italian": "Italiano",
+  "Spanish": "Spagnolo"
 }

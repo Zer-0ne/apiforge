@@ -21,11 +21,11 @@ impl Lang {
 
     pub fn name(self) -> &'static str {
         match self {
-            Lang::En => "English",
-            Lang::Fr => "Français",
-            Lang::De => "Deutsch",
-            Lang::It => "Italiano",
-            Lang::Es => "Español",
+            Lang::En => t("English"),
+            Lang::Fr => t("French"),
+            Lang::De => t("German"),
+            Lang::It => t("Italian"),
+            Lang::Es => t("Spanish"),
         }
     }
 
