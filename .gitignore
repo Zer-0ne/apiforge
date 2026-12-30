@@ -13,3 +13,6 @@
 .hermes/
 .idea/
 .vscode/
+
+# local scratch folder, not for the repository
+_temp-chatgpt/
