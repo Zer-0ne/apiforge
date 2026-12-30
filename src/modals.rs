@@ -616,7 +616,7 @@ impl ApiForge {
                                 let selected = tab == i;
                                 let resp = ui.add(
                                     egui::Button::new(
-                                        RichText::new(crate::i18n::t(*name))
+                                        RichText::new(crate::i18n::t(name))
                                             .font(FontId::new(
                                                 12.5,
                                                 if selected {

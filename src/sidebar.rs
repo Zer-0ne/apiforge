@@ -168,21 +168,23 @@ impl ApiForge {
 
     fn sidebar_collections(&mut self, ui: &mut Ui) {
         let mut actions: Vec<SideAction> = Vec::new();
-        section_label(ui, crate::i18n::t("COLLECTIONS"));
+        // Title and actions share one row, so the actions stay compact enough
+        // for the longer translations.
+        let action = |ui: &mut Ui, label: &str, enabled: bool| {
+            let text = RichText::new(label).font(FontId::new(11.5, medium_family()));
+            ui.add_enabled(enabled, egui::Button::new(text).frame(false))
+        };
         ui.horizontal(|ui| {
+            section_label(ui, crate::i18n::t("COLLECTIONS"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ghost_button(ui, crate::i18n::t("+ New"), true).clicked() {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if action(ui, crate::i18n::t("+ New"), true).clicked() {
                     self.modal = Some(Modal::NewCollection {
                         name: String::new(),
                     });
                 }
-                if ghost_button(
-                    ui,
-                    crate::i18n::t("+ Folder"),
-                    !self.store.collections.is_empty(),
-                )
-                .clicked()
-                {
+                let has_collection = !self.store.collections.is_empty();
+                if action(ui, crate::i18n::t("+ Folder"), has_collection).clicked() {
                     if let Some(c) = self.store.collections.first() {
                         let cid = c.id.clone();
                         self.modal = Some(Modal::NewFolder {
