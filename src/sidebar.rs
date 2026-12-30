@@ -126,7 +126,15 @@ impl ApiForge {
                     SideTab::History => 1,
                     SideTab::Vars => 2,
                 };
-                if segmented(ui, &["Collections", "History", "Vars"], &mut tab) {
+                if segmented(
+                    ui,
+                    &[
+                        crate::i18n::t("Collections"),
+                        crate::i18n::t("History"),
+                        crate::i18n::t("Vars"),
+                    ],
+                    &mut tab,
+                ) {
                     self.sidebar_tab = match tab {
                         0 => SideTab::Collections,
                         1 => SideTab::History,
@@ -137,8 +145,8 @@ impl ApiForge {
                 if self.sidebar_tab != SideTab::Vars {
                     let w = ui.available_width();
                     let hint = match self.sidebar_tab {
-                        SideTab::History => "Filter history",
-                        _ => "Filter collections",
+                        SideTab::History => crate::i18n::t("Filter history"),
+                        _ => crate::i18n::t("Filter collections"),
                     };
                     text_input(ui, &mut self.search, hint, false, Some(w));
                     ui.add_space(8.0);
@@ -160,8 +168,8 @@ impl ApiForge {
 
     fn sidebar_collections(&mut self, ui: &mut Ui) {
         let mut actions: Vec<SideAction> = Vec::new();
+        section_label(ui, crate::i18n::t("COLLECTIONS"));
         ui.horizontal(|ui| {
-            section_label(ui, crate::i18n::t("COLLECTIONS"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ghost_button(ui, crate::i18n::t("+ New"), true).clicked() {
                     self.modal = Some(Modal::NewCollection {

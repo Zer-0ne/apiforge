@@ -213,11 +213,26 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
     };
     let show_counts = ui.available_width() > 560.0;
     let labels_owned = [
-        with_count("Params", if show_counts { Some(params_n) } else { None }),
-        with_count("Auth", if show_counts { auth_dot } else { None }),
-        with_count("Headers", if show_counts { Some(headers_n) } else { None }),
-        with_count("Body", if show_counts { body_dot } else { None }),
-        with_count("Scripts", if show_counts { scripts_dot } else { None }),
+        with_count(
+            crate::i18n::t("Params"),
+            if show_counts { Some(params_n) } else { None },
+        ),
+        with_count(
+            crate::i18n::t("Auth"),
+            if show_counts { auth_dot } else { None },
+        ),
+        with_count(
+            crate::i18n::t("Headers"),
+            if show_counts { Some(headers_n) } else { None },
+        ),
+        with_count(
+            crate::i18n::t("Body"),
+            if show_counts { body_dot } else { None },
+        ),
+        with_count(
+            crate::i18n::t("Scripts"),
+            if show_counts { scripts_dot } else { None },
+        ),
     ];
     let labels: Vec<&str> = labels_owned.iter().map(String::as_str).collect();
     let mut active_idx = order.iter().position(|t| *t == tab.req_tab).unwrap_or(0);
@@ -265,7 +280,13 @@ fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
         .color(crate::theme::text_faint()),
     );
     ui.add_space(6.0);
-    kv_editor(ui, &mut spec.params, "key", "value", false);
+    kv_editor(
+        ui,
+        &mut spec.params,
+        crate::i18n::t("key"),
+        crate::i18n::t("value"),
+        false,
+    );
 
     // Path variables (:name in the URL path)
     let url_before = spec.url.clone();
@@ -451,7 +472,13 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             );
         }
         Body::UrlEncoded { rows } => {
-            kv_editor(ui, rows, "key", "value", false);
+            kv_editor(
+                ui,
+                rows,
+                crate::i18n::t("key"),
+                crate::i18n::t("value"),
+                false,
+            );
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("Sent as application/x-www-form-urlencoded."))

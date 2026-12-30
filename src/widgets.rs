@@ -382,7 +382,7 @@ pub fn kv_editor(
                             }
                             changed = true;
                         }
-                        if icon_button(ui, "×", "Remove row").clicked() {
+                        if icon_button(ui, "×", crate::i18n::t("Remove row")).clicked() {
                             delete = Some(i);
                         }
                     });
@@ -419,7 +419,7 @@ pub fn kv_editor(
         }
         if ui
             .add(
-                ShadcnButton::new("+ Add row")
+                ShadcnButton::new(crate::i18n::t("+ Add row"))
                     .variant(ShadcnButtonVariant::Ghost)
                     .size(ShadcnButtonSize::Sm),
             )
@@ -447,7 +447,7 @@ pub fn kv_editor(
     ui.painter().text(
         egui::pos2(hrect.min.x + key_x + text_pad, hrect.center().y),
         Align2::LEFT_CENTER,
-        "KEY",
+        crate::i18n::t("KEY"),
         head_font.clone(),
         crate::theme::text_faint(),
     );
@@ -457,7 +457,7 @@ pub fn kv_editor(
             hrect.center().y,
         ),
         Align2::LEFT_CENTER,
-        "VALUE",
+        crate::i18n::t("VALUE"),
         head_font,
         crate::theme::text_faint(),
     );
@@ -543,7 +543,7 @@ pub fn kv_editor(
                     Stroke::new(1.0, crate::theme::accent()),
                 );
             }
-            if icon_button(ui, "×", "Remove row").clicked() {
+            if icon_button(ui, "×", crate::i18n::t("Remove row")).clicked() {
                 delete = Some(i);
             }
         });
@@ -566,7 +566,7 @@ pub fn kv_editor(
 
     if ui
         .add(
-            ShadcnButton::new("+ Add row")
+            ShadcnButton::new(crate::i18n::t("+ Add row"))
                 .variant(ShadcnButtonVariant::Ghost)
                 .size(ShadcnButtonSize::Sm),
         )
@@ -1449,11 +1449,16 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
             }
             let key_w = ((full_w - 150.0) * 0.32).max(70.0);
             let val_w = (full_w - key_w - 150.0).max(80.0);
-            changed |= text_input(ui, &mut row.key, "key", true, Some(key_w)).changed();
+            changed |=
+                text_input(ui, &mut row.key, crate::i18n::t("key"), true, Some(key_w)).changed();
             changed |= text_input(
                 ui,
                 &mut row.value,
-                if row.file { "file path" } else { "value" },
+                if row.file {
+                    crate::i18n::t("file path")
+                } else {
+                    crate::i18n::t("value")
+                },
                 row.file,
                 Some(val_w),
             )
