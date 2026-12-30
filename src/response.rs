@@ -193,7 +193,7 @@ pub fn show_response(
     let compact_header = header_w < 760.0;
     ui.horizontal(|ui| {
         if !compact_header {
-            section_label(ui, "RESPONSE");
+            section_label(ui, crate::i18n::t("RESPONSE"));
             ui.add_space(4.0);
         }
         if tab.response.is_some() {
@@ -235,7 +235,8 @@ pub fn show_response(
                     } else {
                         crate::theme::err()
                     };
-                    chip(ui, &d.summary(), color).on_hover_text("Diff vs saved golden snapshot");
+                    chip(ui, &d.summary(), color)
+                        .on_hover_text(crate::i18n::t("Diff vs saved golden snapshot"));
                 }
                 chip(
                     ui,
@@ -264,27 +265,27 @@ pub fn show_response(
             if tab.resp_tab == RespTab::Body
                 && !spilled
                 && tab.response.as_ref().map(|r| r.is_json()).unwrap_or(false)
-                && toggle_chip(ui, "Pretty", tab.resp_pretty).clicked()
+                && toggle_chip(ui, crate::i18n::t("Pretty"), tab.resp_pretty).clicked()
             {
                 toggle_pretty = true;
             }
             if tab.resp_tab == RespTab::Body
                 && !spilled
-                && toggle_chip(ui, "Wrap", tab.resp_wrap).clicked()
+                && toggle_chip(ui, crate::i18n::t("Wrap"), tab.resp_wrap).clicked()
             {
                 toggle_wrap = true;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.menu_button("More…", |ui| {
-                    if ui.button("Save example").clicked() {
+                ui.menu_button(crate::i18n::t("More…"), |ui| {
+                    if ui.button(crate::i18n::t("Save example")).clicked() {
                         out.save_example = true;
                         ui.close();
                     }
-                    if ui.button("Golden diff").clicked() {
+                    if ui.button(crate::i18n::t("Golden diff")).clicked() {
                         out.diff_golden = true;
                         ui.close();
                     }
-                    if ui.button("Save golden").clicked() {
+                    if ui.button(crate::i18n::t("Save golden")).clicked() {
                         out.save_golden = true;
                         ui.close();
                     }
@@ -293,15 +294,17 @@ pub fn show_response(
                         out.open_examples = true;
                         ui.close();
                     }
-                    if tab.resp_tab == RespTab::Headers && ui.button("Copy headers").clicked() {
+                    if tab.resp_tab == RespTab::Headers
+                        && ui.button(crate::i18n::t("Copy headers")).clicked()
+                    {
                         copy_headers = true;
                         ui.close();
                     }
                 });
-                if !spilled && ghost_button(ui, "Copy", true).clicked() {
+                if !spilled && ghost_button(ui, crate::i18n::t("Copy"), true).clicked() {
                     copy_body = true;
                 }
-                if ghost_button(ui, "</> Code", true).clicked() {
+                if ghost_button(ui, crate::i18n::t("</> Code"), true).clicked() {
                     out.open_code = true;
                 }
             });
@@ -357,7 +360,7 @@ pub fn show_response(
             );
             ui.add_space(10.0);
             ui.label(
-                RichText::new("Sending request…")
+                RichText::new(crate::i18n::t("Sending request…"))
                     .font(FontId::new(13.0, medium_family()))
                     .color(crate::theme::text_dim()),
             );
@@ -378,12 +381,12 @@ pub fn show_response(
             .inner_margin(Margin::same(16))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Request failed").font(FontId::new(14.0, semibold_family())).color(crate::theme::err()));
+                ui.label(RichText::new(crate::i18n::t("Request failed")).font(FontId::new(14.0, semibold_family())).color(crate::theme::err()));
                 ui.add_space(4.0);
                 ui.add(egui::Label::new(RichText::new(err).font(FontId::monospace(12.5)).color(crate::theme::text())).selectable(true));
                 ui.add_space(8.0);
                 ui.label(
-                    RichText::new("Check the URL, the connection, or the active environment's variables, then send again.")
+                    RichText::new(crate::i18n::t("Check the URL, the connection, or the active environment's variables, then send again."))
                         .size(11.5)
                         .color(crate::theme::text_faint()),
                 );
@@ -403,7 +406,7 @@ pub fn show_response(
             ui.add_space((room * 0.18).max(2.0));
             ui.vertical_centered(|ui| {
                 ui.label(
-                    RichText::new("No response yet")
+                    RichText::new(crate::i18n::t("No response yet"))
                         .font(FontId::new(12.5, semibold_family()))
                         .color(crate::theme::text_dim()),
                 );
@@ -450,7 +453,7 @@ pub fn show_response(
                 ));
                 ui.add_space(10.0);
                 ui.label(
-                    RichText::new("No response yet")
+                    RichText::new(crate::i18n::t("No response yet"))
                         .font(FontId::new(14.0, semibold_family()))
                         .color(crate::theme::text_dim()),
                 );
@@ -545,7 +548,7 @@ pub fn show_response(
                     ui.add_space(24.0);
                     ui.vertical_centered(|ui| {
                         ui.label(
-                            RichText::new("Empty body")
+                            RichText::new(crate::i18n::t("Empty body"))
                                 .size(13.0)
                                 .color(crate::theme::text_dim()),
                         );
@@ -675,7 +678,7 @@ fn show_saved_body_card(ui: &mut Ui, path: &str, size: usize) -> bool {
                 .wrap_mode(egui::TextWrapMode::Extend),
             );
             ui.add_space(8.0);
-            if ghost_button(ui, "Copy path", true).clicked() {
+            if ghost_button(ui, crate::i18n::t("Copy path"), true).clicked() {
                 copy_clicked = true;
             }
         });
@@ -692,7 +695,7 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
-                    RichText::new("Script error")
+                    RichText::new(crate::i18n::t("Script error"))
                         .font(FontId::new(12.5, semibold_family()))
                         .color(crate::theme::warn()),
                 );
@@ -709,7 +712,7 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
     }
     if tab.tests.is_empty() && tab.logs.is_empty() {
         if tab.resp_tab == RespTab::Tests && tab.response.is_some() {
-            ui.label(RichText::new("No tests in this request. Add pm.test(...) calls in the Scripts tab (Post-response).").size(12.0).color(crate::theme::text_faint()));
+            ui.label(RichText::new(crate::i18n::t("No tests in this request. Add pm.test(...) calls in the Scripts tab (Post-response).")).size(12.0).color(crate::theme::text_faint()));
         }
         return;
     }
@@ -780,7 +783,7 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
     }
     if !tab.logs.is_empty() {
         ui.add_space(6.0);
-        section_label(ui, "CONSOLE");
+        section_label(ui, crate::i18n::t("CONSOLE"));
         ui.add_space(2.0);
         egui::Frame::new()
             .fill(crate::theme::bg_input())
@@ -859,14 +862,16 @@ fn show_binary_body(
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if let Some(resp) = response.as_ref() {
-                if ghost_button(ui, "Copy Base64", true).clicked() {
+                if ghost_button(ui, crate::i18n::t("Copy Base64"), true).clicked() {
                     ui.ctx()
                         .copy_text(apiforge::auth::base64_encode(&resp.body));
                 }
-                if ghost_button(ui, "Save to file", true).clicked() {
+                if ghost_button(ui, crate::i18n::t("Save to file"), true).clicked() {
                     act.save = true;
                 }
-                if saved_path.is_some() && ghost_button(ui, "Copy path", true).clicked() {
+                if saved_path.is_some()
+                    && ghost_button(ui, crate::i18n::t("Copy path"), true).clicked()
+                {
                     act.copy_path = true;
                 }
             }
@@ -941,7 +946,7 @@ fn show_binary_body(
         }
     }
     ui.label(
-        RichText::new("HEX DUMP (16 bytes per row)")
+        RichText::new(crate::i18n::t("HEX DUMP (16 bytes per row)"))
             .font(FontId::new(10.5, semibold_family()))
             .color(crate::theme::text_faint()),
     );

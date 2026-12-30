@@ -161,14 +161,20 @@ impl ApiForge {
     fn sidebar_collections(&mut self, ui: &mut Ui) {
         let mut actions: Vec<SideAction> = Vec::new();
         ui.horizontal(|ui| {
-            section_label(ui, "COLLECTIONS");
+            section_label(ui, crate::i18n::t("COLLECTIONS"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ghost_button(ui, "+ New", true).clicked() {
+                if ghost_button(ui, crate::i18n::t("+ New"), true).clicked() {
                     self.modal = Some(Modal::NewCollection {
                         name: String::new(),
                     });
                 }
-                if ghost_button(ui, "+ Folder", !self.store.collections.is_empty()).clicked() {
+                if ghost_button(
+                    ui,
+                    crate::i18n::t("+ Folder"),
+                    !self.store.collections.is_empty(),
+                )
+                .clicked()
+                {
                     if let Some(c) = self.store.collections.first() {
                         let cid = c.id.clone();
                         self.modal = Some(Modal::NewFolder {
@@ -186,19 +192,21 @@ impl ApiForge {
             ui.add_space(24.0);
             ui.vertical_centered(|ui| {
                 ui.label(
-                    RichText::new("No collections yet")
+                    RichText::new(crate::i18n::t("No collections yet"))
                         .font(FontId::new(13.5, semibold_family()))
                         .color(crate::theme::text_dim()),
                 );
                 ui.label(
-                    RichText::new("Create one or import a Postman / OpenAPI / cURL request")
-                        .size(12.0)
-                        .color(crate::theme::text_faint()),
+                    RichText::new(crate::i18n::t(
+                        "Create one or import a Postman / OpenAPI / cURL request",
+                    ))
+                    .size(12.0)
+                    .color(crate::theme::text_faint()),
                 );
             });
             ui.add_space(10.0);
             ui.vertical_centered(|ui| {
-                if secondary_button(ui, "New collection", true).clicked() {
+                if secondary_button(ui, crate::i18n::t("New collection"), true).clicked() {
                     self.modal = Some(Modal::NewCollection {
                         name: String::new(),
                     });
@@ -250,12 +258,12 @@ impl ApiForge {
                         ui.add_space(16.0);
                         ui.vertical_centered(|ui| {
                             ui.label(
-                                RichText::new("No matches")
+                                RichText::new(crate::i18n::t("No matches"))
                                     .font(FontId::new(13.0, semibold_family()))
                                     .color(crate::theme::text_dim()),
                             );
                             ui.label(
-                                RichText::new("Try a different search term")
+                                RichText::new(crate::i18n::t("Try a different search term"))
                                     .size(12.0)
                                     .color(crate::theme::text_faint()),
                             );
@@ -347,38 +355,43 @@ impl ApiForge {
                         }
                     }
                     resp.context_menu(|ui| {
-                        if ui.button("Add request").clicked() {
+                        if ui.button(crate::i18n::t("Add request")).clicked() {
                             actions.push(SideAction::AddRequest(col.id.clone(), None));
                             ui.close();
                         }
-                        if ui.button("Add folder").clicked() {
+                        if ui.button(crate::i18n::t("Add folder")).clicked() {
                             actions.push(SideAction::AddFolder(col.id.clone(), None));
                             ui.close();
                         }
                         if ui
-                            .button("Edit collection (description, auth, scripts, variables)")
+                            .button(crate::i18n::t(
+                                "Edit collection (description, auth, scripts, variables)",
+                            ))
                             .clicked()
                         {
                             actions.push(SideAction::EditCollection(col.id.clone()));
                             ui.close();
                         }
-                        if ui.button("Run collection").clicked() {
+                        if ui.button(crate::i18n::t("Run collection")).clicked() {
                             actions.push(SideAction::RunFolder(col.id.clone(), None));
                             ui.close();
                         }
-                        if ui.button("Start mock server").clicked() {
+                        if ui.button(crate::i18n::t("Start mock server")).clicked() {
                             actions.push(SideAction::MockFolder(col.id.clone(), None));
                             ui.close();
                         }
-                        if ui.button("Export as Postman collection").clicked() {
+                        if ui
+                            .button(crate::i18n::t("Export as Postman collection"))
+                            .clicked()
+                        {
                             actions.push(SideAction::ExportCollection(col.id.clone()));
                             ui.close();
                         }
-                        if ui.button("Generate docs").clicked() {
+                        if ui.button(crate::i18n::t("Generate docs")).clicked() {
                             actions.push(SideAction::DocsCollection(col.id.clone()));
                             ui.close();
                         }
-                        if ui.button("Delete collection").clicked() {
+                        if ui.button(crate::i18n::t("Delete collection")).clicked() {
                             actions.push(SideAction::DeleteNode(col.id.clone(), col.id.clone()));
                             ui.close();
                         }
@@ -391,9 +404,11 @@ impl ApiForge {
                         ui.horizontal(|ui| {
                             ui.add_space(18.0);
                             ui.label(
-                                RichText::new("No requests yet. Right-click to add one.")
-                                    .size(11.5)
-                                    .color(crate::theme::text_faint()),
+                                RichText::new(crate::i18n::t(
+                                    "No requests yet. Right-click to add one.",
+                                ))
+                                .size(11.5)
+                                .color(crate::theme::text_faint()),
                             );
                         });
                     }
@@ -585,9 +600,11 @@ impl ApiForge {
     fn sidebar_history(&mut self, ui: &mut Ui) {
         let mut clear = false;
         ui.horizontal(|ui| {
-            section_label(ui, "HISTORY");
+            section_label(ui, crate::i18n::t("HISTORY"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if !self.store.history.is_empty() && ghost_button(ui, "Clear", true).clicked() {
+                if !self.store.history.is_empty()
+                    && ghost_button(ui, crate::i18n::t("Clear"), true).clicked()
+                {
                     clear = true;
                 }
             });
@@ -700,11 +717,11 @@ impl ApiForge {
                     }
                     let id = item.id.clone();
                     resp.context_menu(|ui| {
-                        if ui.button("Open in new tab").clicked() {
+                        if ui.button(crate::i18n::t("Open in new tab")).clicked() {
                             open = Some(item.spec.clone());
                             ui.close();
                         }
-                        if ui.button("Remove from history").clicked() {
+                        if ui.button(crate::i18n::t("Remove from history")).clicked() {
                             remove = Some(id.clone());
                             ui.close();
                         }
@@ -725,9 +742,9 @@ impl ApiForge {
     fn sidebar_vars(&mut self, ui: &mut Ui) {
         let mut new_env = false;
         ui.horizontal(|ui| {
-            section_label(ui, "ENVIRONMENTS");
+            section_label(ui, crate::i18n::t("ENVIRONMENTS"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ghost_button(ui, "+ New", true).clicked() {
+                if ghost_button(ui, crate::i18n::t("+ New"), true).clicked() {
                     new_env = true;
                 }
             });
@@ -757,14 +774,14 @@ impl ApiForge {
 
         if envs.is_empty() {
             ui.label(
-                RichText::new(
+                RichText::new(crate::i18n::t(
                     "No environments yet. Create one to reuse base URLs, tokens and ids.",
-                )
+                ))
                 .size(12.0)
                 .color(crate::theme::text_faint()),
             );
             ui.add_space(6.0);
-            if secondary_button(ui, "New environment", true).clicked() {
+            if secondary_button(ui, crate::i18n::t("New environment"), true).clicked() {
                 self.modal = Some(Modal::NewEnvironment {
                     name: String::new(),
                 });
@@ -849,11 +866,11 @@ impl ApiForge {
                             set_active = Some(if is_active { None } else { Some(name.clone()) });
                         }
                         resp.context_menu(|ui| {
-                            if ui.button("Rename").clicked() {
+                            if ui.button(crate::i18n::t("Rename")).clicked() {
                                 rename = Some((id.clone(), name.clone()));
                                 ui.close();
                             }
-                            if ui.button("Delete").clicked() {
+                            if ui.button(crate::i18n::t("Delete")).clicked() {
                                 delete = Some((id.clone(), name.clone()));
                                 ui.close();
                             }
@@ -885,7 +902,7 @@ impl ApiForge {
         match active_name.and_then(|n| self.store.environments.iter().position(|e| e.name == n)) {
             Some(idx) => {
                 ui.horizontal(|ui| {
-                    section_label(ui, "ENVIRONMENT VARIABLES");
+                    section_label(ui, crate::i18n::t("ENVIRONMENT VARIABLES"));
                     ui.label(
                         RichText::new(format!("· {}", self.store.environments[idx].name))
                             .font(FontId::new(10.5, semibold_family()))
@@ -904,9 +921,11 @@ impl ApiForge {
             }
             None => {
                 ui.label(
-                    RichText::new("No environment selected. Pick one above or from the top bar.")
-                        .size(12.0)
-                        .color(crate::theme::text_faint()),
+                    RichText::new(crate::i18n::t(
+                        "No environment selected. Pick one above or from the top bar.",
+                    ))
+                    .size(12.0)
+                    .color(crate::theme::text_faint()),
                 );
             }
         }
@@ -914,14 +933,14 @@ impl ApiForge {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        section_label(ui, "COLLECTION VARIABLES");
+        section_label(ui, crate::i18n::t("COLLECTION VARIABLES"));
         ui.add_space(4.0);
         if self.vars_collection.is_none() {
             self.vars_collection = self.store.collections.first().map(|c| c.id.clone());
         }
         if self.store.collections.is_empty() {
             ui.label(
-                RichText::new("No collections yet.")
+                RichText::new(crate::i18n::t("No collections yet."))
                     .size(12.0)
                     .color(crate::theme::text_faint()),
             );
@@ -958,7 +977,7 @@ impl ApiForge {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(6.0);
-        section_label(ui, "GLOBALS");
+        section_label(ui, crate::i18n::t("GLOBALS"));
         ui.add_space(4.0);
         if self.store.globals.is_empty() {
             self.store.globals.push(Kv::blank());
@@ -967,7 +986,7 @@ impl ApiForge {
             self.touch();
         }
         ui.add_space(6.0);
-        ui.label(RichText::new("Use {{name}} anywhere. Precedence: local → data → environment → collection → globals. Built-ins: {{$timestamp}}, {{$randomInt}}, {{$guid}}, {{$isoTimestamp}}.").size(11.0).color(crate::theme::text_faint()));
+        ui.label(RichText::new(crate::i18n::t("Use {{name}} anywhere. Precedence: local → data → environment → collection → globals. Built-ins: {{$timestamp}}, {{$randomInt}}, {{$guid}}, {{$isoTimestamp}}.")).size(11.0).color(crate::theme::text_faint()));
     }
 }
 
@@ -1029,30 +1048,33 @@ fn render_tree(
                     crate::theme::text_faint(),
                 );
                 resp.context_menu(|ui| {
-                    if ui.button("Add request").clicked() {
+                    if ui.button(crate::i18n::t("Add request")).clicked() {
                         actions.push(SideAction::AddRequest(col.id.clone(), Some(id.clone())));
                         ui.close();
                     }
-                    if ui.button("Add subfolder").clicked() {
+                    if ui.button(crate::i18n::t("Add subfolder")).clicked() {
                         actions.push(SideAction::AddFolder(col.id.clone(), Some(id.clone())));
                         ui.close();
                     }
                     if ui
-                        .button("Edit folder (description, auth, scripts)")
+                        .button(crate::i18n::t("Edit folder (description, auth, scripts)"))
                         .clicked()
                     {
                         actions.push(SideAction::EditFolder(col.id.clone(), id.clone()));
                         ui.close();
                     }
-                    if ui.button("Run folder").clicked() {
+                    if ui.button(crate::i18n::t("Run folder")).clicked() {
                         actions.push(SideAction::RunFolder(col.id.clone(), Some(id.clone())));
                         ui.close();
                     }
-                    if ui.button("Start mock server for folder").clicked() {
+                    if ui
+                        .button(crate::i18n::t("Start mock server for folder"))
+                        .clicked()
+                    {
                         actions.push(SideAction::MockFolder(col.id.clone(), Some(id.clone())));
                         ui.close();
                     }
-                    if ui.button("Delete folder").clicked() {
+                    if ui.button(crate::i18n::t("Delete folder")).clicked() {
                         actions.push(SideAction::DeleteNode(col.id.clone(), id.clone()));
                         ui.close();
                     }
@@ -1132,7 +1154,7 @@ fn render_tree(
                 let rid = id.clone();
                 let rname = name.clone();
                 resp.context_menu(|ui| {
-                    if ui.button("Open").clicked() {
+                    if ui.button(crate::i18n::t("Open")).clicked() {
                         actions.push(SideAction::OpenRequest(col_id.clone(), rid.clone()));
                         ui.close();
                     }
@@ -1149,15 +1171,15 @@ fn render_tree(
                         ));
                         ui.close();
                     }
-                    if ui.button("Examples").clicked() {
+                    if ui.button(crate::i18n::t("Examples")).clicked() {
                         actions.push(SideAction::OpenExamples(col_id.clone(), rid.clone()));
                         ui.close();
                     }
-                    if ui.button("Duplicate request").clicked() {
+                    if ui.button(crate::i18n::t("Duplicate request")).clicked() {
                         actions.push(SideAction::DuplicateRequest(col_id.clone(), rid.clone()));
                         ui.close();
                     }
-                    if ui.button("Rename").clicked() {
+                    if ui.button(crate::i18n::t("Rename")).clicked() {
                         actions.push(SideAction::RenameRequest(
                             col_id.clone(),
                             rid.clone(),
@@ -1165,7 +1187,7 @@ fn render_tree(
                         ));
                         ui.close();
                     }
-                    if ui.button("Delete request").clicked() {
+                    if ui.button(crate::i18n::t("Delete request")).clicked() {
                         actions.push(SideAction::DeleteNode(col_id.clone(), rid.clone()));
                         ui.close();
                     }

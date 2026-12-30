@@ -803,7 +803,7 @@ impl ApiForge {
                         text,
                     });
                 } else {
-                    self.toast("No collections yet", ToastKind::Info);
+                    self.toast(crate::i18n::t("No collections yet"), ToastKind::Info);
                 }
             }
             _ => {}
@@ -849,7 +849,10 @@ impl ApiForge {
             return;
         }
         if self.tabs[idx].pinned {
-            self.toast("Tab is pinned. Unpin it first.", ToastKind::Info);
+            self.toast(
+                crate::i18n::t("Tab is pinned. Unpin it first."),
+                ToastKind::Info,
+            );
             return;
         }
         let closed = self.tabs.remove(idx);
@@ -869,7 +872,7 @@ impl ApiForge {
 
     fn reopen_closed_tab(&mut self) {
         let Some((tab, idx)) = self.closed_tabs.pop() else {
-            self.toast("No recently closed tabs", ToastKind::Info);
+            self.toast(crate::i18n::t("No recently closed tabs"), ToastKind::Info);
             return;
         };
         // Drop the auto-created blank tab so reopen restores the old workspace.
@@ -971,7 +974,7 @@ impl ApiForge {
             return;
         }
         if tab.spec.url.trim().is_empty() {
-            self.toast("Enter a URL first", ToastKind::Warn);
+            self.toast(crate::i18n::t("Enter a URL first"), ToastKind::Warn);
             return;
         }
         let spec = tab.spec.clone();
@@ -1104,7 +1107,7 @@ impl ApiForge {
                 t.title = t.spec.display_name();
             }
             self.touch();
-            self.toast("Request saved", ToastKind::Ok);
+            self.toast(crate::i18n::t("Request saved"), ToastKind::Ok);
         } else {
             let name = if tab.spec.name.trim().is_empty() {
                 tab.spec.display_name()
@@ -1217,13 +1220,13 @@ impl ApiForge {
         }
         self.vars_collection.get_or_insert(col_id.clone());
         self.touch();
-        self.toast("Saved to collection", ToastKind::Ok);
+        self.toast(crate::i18n::t("Saved to collection"), ToastKind::Ok);
     }
 
     fn save_example(&mut self, idx: usize) {
         let Some((col_id, req_id)) = self.tabs.get(idx).and_then(|t| t.linked.clone()) else {
             self.toast(
-                "Save this request to a collection before saving examples",
+                crate::i18n::t("Save this request to a collection before saving examples"),
                 ToastKind::Warn,
             );
             return;
@@ -1655,7 +1658,7 @@ impl ApiForge {
                 }
                 self.detach_missing();
                 self.touch();
-                self.toast("Collection deleted", ToastKind::Info);
+                self.toast(crate::i18n::t("Collection deleted"), ToastKind::Info);
             }
             ConfirmAction::DeleteFolder(col_id, folder_id) => {
                 if let Some(col) = self.store.find_collection_mut(&col_id) {
@@ -1663,7 +1666,7 @@ impl ApiForge {
                 }
                 self.detach_missing();
                 self.touch();
-                self.toast("Folder deleted", ToastKind::Info);
+                self.toast(crate::i18n::t("Folder deleted"), ToastKind::Info);
             }
             ConfirmAction::DeleteRequest(col_id, req_id) => {
                 if let Some(col) = self.store.find_collection_mut(&col_id) {
@@ -1671,7 +1674,7 @@ impl ApiForge {
                 }
                 self.detach_missing();
                 self.touch();
-                self.toast("Request deleted", ToastKind::Info);
+                self.toast(crate::i18n::t("Request deleted"), ToastKind::Info);
             }
             ConfirmAction::DeleteEnvironment(id) => {
                 let name = self
@@ -1685,17 +1688,17 @@ impl ApiForge {
                     self.store.active_env = None;
                 }
                 self.touch();
-                self.toast("Environment deleted", ToastKind::Info);
+                self.toast(crate::i18n::t("Environment deleted"), ToastKind::Info);
             }
             ConfirmAction::ClearHistory => {
                 self.store.history.clear();
                 self.touch();
-                self.toast("History cleared", ToastKind::Info);
+                self.toast(crate::i18n::t("History cleared"), ToastKind::Info);
             }
             ConfirmAction::ClearCookies => {
                 self.store.cookies.clear();
                 self.touch();
-                self.toast("Cookies cleared", ToastKind::Info);
+                self.toast(crate::i18n::t("Cookies cleared"), ToastKind::Info);
             }
             ConfirmAction::DeleteWorkspace(id) => {
                 self.delete_workspace(&id);
@@ -1709,7 +1712,7 @@ impl ApiForge {
                 }
                 self.monitor_rt.retain(|h| h.id != id);
                 self.touch();
-                self.toast("Monitor deleted", ToastKind::Info);
+                self.toast(crate::i18n::t("Monitor deleted"), ToastKind::Info);
             }
         }
     }
@@ -1824,7 +1827,7 @@ impl eframe::App for ApiForge {
                 self.store.vault.clear();
                 self.vault_unlocked = false;
                 self.vault_unlocked_at = None;
-                self.toast("Vault auto-locked", ToastKind::Info);
+                self.toast(crate::i18n::t("Vault auto-locked"), ToastKind::Info);
             }
         }
         // Toast expiry
@@ -2109,7 +2112,7 @@ impl ApiForge {
             if !narrow_bar {
                 ui.add_space(2.0);
                 ui.label(
-                    RichText::new("ApiForge")
+                    RichText::new(crate::i18n::t("ApiForge"))
                         .font(FontId::new(15.5, bold_family()))
                         .color(crate::theme::text()),
                 );
@@ -2133,17 +2136,17 @@ impl ApiForge {
                         }
                     }
                     ui.separator();
-                    if ui.button("New workspace…").clicked() {
+                    if ui.button(crate::i18n::t("New workspace…")).clicked() {
                         self.modal = Some(Modal::NewWorkspace {
                             name: String::new(),
                         });
                     }
-                    if ui.button("Rename workspace…").clicked() {
+                    if ui.button(crate::i18n::t("Rename workspace…")).clicked() {
                         self.modal = Some(Modal::RenameWorkspace {
                             name: self.active_workspace_name(),
                         });
                     }
-                    if ui.button("Share / Import workspace…").clicked() {
+                    if ui.button(crate::i18n::t("Share / Import workspace…")).clicked() {
                         match self.export_workspace_bundle() {
                             Ok((json, link)) => {
                                 self.modal = Some(Modal::WorkspaceShare {
@@ -2162,7 +2165,7 @@ impl ApiForge {
                             Err(e) => self.toast(e, ToastKind::Err),
                         }
                     }
-                    if items.len() > 1 && ui.button("Delete workspace").clicked() {
+                    if items.len() > 1 && ui.button(crate::i18n::t("Delete workspace")).clicked() {
                         let id = self.active_ws.clone();
                         let name = self.active_workspace_name();
                         self.modal = Some(Modal::Confirm {
@@ -2214,7 +2217,7 @@ impl ApiForge {
                         }
                     }
                     ui.separator();
-                    if ui.button("Manage in Vars tab…").clicked() {
+                    if ui.button(crate::i18n::t("Manage in Vars tab…")).clicked() {
                         self.sidebar_tab = SideTab::Vars;
                     }
                 });
@@ -2222,7 +2225,7 @@ impl ApiForge {
             if let Some(srv) = &self.mock.server {
                 let base = srv.base_url();
                 if chip(ui, &format!("MOCK {base}"), crate::theme::ok())
-                    .on_hover_text("Local mock server running. Click to manage.")
+                    .on_hover_text(crate::i18n::t("Local mock server running. Click to manage."))
                     .clicked()
                 {
                     self.modal = Some(Modal::Mock);
@@ -2232,7 +2235,7 @@ impl ApiForge {
             if let Some(h) = &self.proxy.handle {
                 let url = h.url();
                 if chip(ui, &format!("PROXY {url}"), crate::theme::accent())
-                    .on_hover_text("Recording proxy interceptor running. Click to manage.")
+                    .on_hover_text(crate::i18n::t("Recording proxy interceptor running. Click to manage."))
                     .clicked()
                 {
                     self.modal = Some(Modal::Proxy);
@@ -2271,7 +2274,7 @@ impl ApiForge {
             if ui
                 .add(search_btn)
                 .on_hover_text(
-                    "Global search across requests, folders, collections, environments and history",
+                    crate::i18n::t("Global search across requests, folders, collections, environments and history"),
                 )
                 .clicked()
             {
@@ -2282,7 +2285,7 @@ impl ApiForge {
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ghost_button(ui, "Settings", true)
+                if ghost_button(ui, crate::i18n::t("Settings"), true)
                     .on_hover_text(apiforge::keys::pretty_shortcut(
                         &self.store.settings.shortcuts.settings,
                     ))
@@ -2296,7 +2299,7 @@ impl ApiForge {
                     w.inactive.bg_stroke = Stroke::NONE;
                     w.hovered.weak_bg_fill = crate::theme::bg_hover();
                     w.hovered.bg_stroke = Stroke::NONE;
-                    ui.menu_button("Tools", |ui| {
+                    ui.menu_button(crate::i18n::t("Tools"), |ui| {
                         let menu_h = (ui.ctx().content_rect().height() - 90.0).max(180.0);
                         ScrollArea::vertical()
                             .id_salt("tools-menu-scroll")
@@ -2305,15 +2308,15 @@ impl ApiForge {
                             .show(ui, |ui| {
                         ui.set_min_width(230.0);
                         menu_section(ui, "TESTING");
-                        if ui.button("Mock server").clicked() {
+                        if ui.button(crate::i18n::t("Mock server")).clicked() {
                             self.modal = Some(Modal::Mock);
                             ui.close();
                         }
-                        if ui.button("Proxy capture").clicked() {
+                        if ui.button(crate::i18n::t("Proxy capture")).clicked() {
                             self.modal = Some(Modal::Proxy);
                             ui.close();
                         }
-                        if ui.button("Collection runner").clicked() {
+                        if ui.button(crate::i18n::t("Collection runner")).clicked() {
                             if self.runner.collection_id.is_none() {
                                 self.runner.collection_id =
                                     self.store.collections.first().map(|c| c.id.clone());
@@ -2321,11 +2324,11 @@ impl ApiForge {
                             self.modal = Some(Modal::Runner);
                             ui.close();
                         }
-                        if ui.button("Monitors").clicked() {
+                        if ui.button(crate::i18n::t("Monitors")).clicked() {
                             self.modal = Some(Modal::Monitors);
                             ui.close();
                         }
-                        if ui.button("Flows").clicked() {
+                        if ui.button(crate::i18n::t("Flows")).clicked() {
                             let initial = self
                                 .store
                                 .flows
@@ -2340,7 +2343,7 @@ impl ApiForge {
                             });
                             ui.close();
                         }
-                        if ui.button("Load test").clicked() {
+                        if ui.button(crate::i18n::t("Load test")).clicked() {
                             let collection_id =
                                 self.store.collections.first().map(|c| c.id.clone());
                             self.modal = Some(Modal::LoadTest {
@@ -2357,7 +2360,7 @@ impl ApiForge {
                             });
                             ui.close();
                         }
-                        if ui.button("Secret vault").clicked() {
+                        if ui.button(crate::i18n::t("Secret vault")).clicked() {
                             let unlocked = self.vault_unlocked;
                             let text = if unlocked {
                                 apiforge::vault::entries_to_text(&self.store.vault)
@@ -2373,11 +2376,11 @@ impl ApiForge {
                             });
                             ui.close();
                         }
-                        if ui.button("Cookies").clicked() {
+                        if ui.button(crate::i18n::t("Cookies")).clicked() {
                             self.modal = Some(Modal::Cookies);
                             ui.close();
                         }
-                        if ui.button("Import…").clicked() {
+                        if ui.button(crate::i18n::t("Import…")).clicked() {
                             self.modal = Some(Modal::Import {
                                 kind: ImportKind::Postman,
                                 text: String::new(),
@@ -2387,11 +2390,11 @@ impl ApiForge {
                         }
                         ui.separator();
                         menu_section(ui, "PROTOCOLS");
-                        if ui.button("WebSocket").clicked() {
+                        if ui.button(crate::i18n::t("WebSocket")).clicked() {
                             self.modal = Some(Modal::WebSocket);
                             ui.close();
                         }
-                        if ui.button("GraphQL subscription").clicked() {
+                        if ui.button(crate::i18n::t("GraphQL subscription")).clicked() {
                             let endpoint = self
                                 .tabs
                                 .get(self.active)
@@ -2413,7 +2416,7 @@ impl ApiForge {
                             });
                             ui.close();
                         }
-                        if ui.button("gRPC").clicked() {
+                        if ui.button(crate::i18n::t("gRPC")).clicked() {
                             let target = self.grpc_target.clone();
                             self.modal = Some(Modal::Grpc {
                                 target,
@@ -2429,7 +2432,7 @@ impl ApiForge {
                             });
                             ui.close();
                         }
-                        if ui.button("SOAP / WSDL").clicked() {
+                        if ui.button(crate::i18n::t("SOAP / WSDL")).clicked() {
                             let endpoint = self
                                 .tabs
                                 .get(self.active)
@@ -2454,7 +2457,7 @@ impl ApiForge {
                             });
                             ui.close();
                         }
-                        if ui.button("MQTT").clicked() {
+                        if ui.button(crate::i18n::t("MQTT")).clicked() {
                             let id = format!("apiforge-{}", now_millis() % 100000);
                             self.modal = Some(Modal::Mqtt {
                                 host: "test.mosquitto.org".into(),
@@ -2479,7 +2482,7 @@ impl ApiForge {
                             });
                             ui.close();
                         }
-                        if ui.button("Socket.IO").clicked() {
+                        if ui.button(crate::i18n::t("Socket.IO")).clicked() {
                             self.modal = Some(Modal::SocketIo {
                                 url: "http://localhost:3000".into(),
                                 namespace: "/".into(),
@@ -2497,7 +2500,7 @@ impl ApiForge {
                     },
                 );
                 });
-                if !tight_bar && ghost_button(ui, "Import", true).clicked() {
+                if !tight_bar && ghost_button(ui, crate::i18n::t("Import"), true).clicked() {
                     self.modal = Some(Modal::Import {
                         kind: ImportKind::Postman,
                         text: String::new(),
@@ -2586,7 +2589,7 @@ impl ApiForge {
                             close = Some(i);
                         }
                         resp.context_menu(|ui| {
-                            if ui.button("Close tab").clicked() {
+                            if ui.button(crate::i18n::t("Close tab")).clicked() {
                                 close = Some(i);
                                 ui.close();
                             }
@@ -2604,7 +2607,7 @@ impl ApiForge {
                         });
                         if dirty {
                             ui.label(RichText::new("●").size(8.0).color(crate::theme::accent()))
-                                .on_hover_text("Unsaved changes");
+                                .on_hover_text(crate::i18n::t("Unsaved changes"));
                         }
                         if ui
                             .add(
@@ -2616,7 +2619,7 @@ impl ApiForge {
                                 .frame(false)
                                 .min_size(Vec2::new(16.0, 22.0)),
                             )
-                            .on_hover_text("Close tab (Ctrl+W)")
+                            .on_hover_text(crate::i18n::t("Close tab (Ctrl+W)"))
                             .clicked()
                         {
                             close = Some(i);
@@ -2629,8 +2632,8 @@ impl ApiForge {
                             Stroke::new(1.0, crate::theme::border()),
                         );
                     }
-                    if ghost_button(ui, "+ New", true)
-                        .on_hover_text("New tab (Ctrl+N)")
+                    if ghost_button(ui, crate::i18n::t("+ New"), true)
+                        .on_hover_text(crate::i18n::t("New tab (Ctrl+N)"))
                         .clicked()
                     {
                         add = true;
@@ -2659,7 +2662,7 @@ impl ApiForge {
         let bag = self.store.var_bag_for(col.as_deref());
         let url = bag.resolve(&tab.spec.url);
         if url.trim().is_empty() {
-            self.toast("Enter a URL first", ToastKind::Warn);
+            self.toast(crate::i18n::t("Enter a URL first"), ToastKind::Warn);
             return;
         }
         let (eff, _, _) = self.effective_for_edit(tab);
@@ -2867,7 +2870,9 @@ impl ApiForge {
         };
         if resp.body_file.is_some() {
             self.toast(
-                "Golden not saved: the response was streamed to disk and needs the full body",
+                crate::i18n::t(
+                    "Golden not saved: the response was streamed to disk and needs the full body",
+                ),
                 ToastKind::Err,
             );
             return;
@@ -2898,13 +2903,13 @@ impl ApiForge {
         let key = Self::golden_key_for_tab(tab);
         let Some(golden) = self.store.goldens.get(&key).cloned() else {
             self.toast(
-                "No golden saved for this request yet. Use Save golden first.",
+                crate::i18n::t("No golden saved for this request yet. Use Save golden first."),
                 ToastKind::Err,
             );
             return;
         };
         let Some(resp) = tab.response.as_ref() else {
-            self.toast("Send the request first", ToastKind::Warn);
+            self.toast(crate::i18n::t("Send the request first"), ToastKind::Warn);
             return;
         };
         let body = if let Some(file) = &resp.body_file {
@@ -3112,5 +3117,6 @@ fn sidebar_toggle(ui: &mut Ui, open: bool) -> bool {
             Stroke::new(1.5, col),
         );
     }
-    resp.on_hover_text("Toggle sidebar").clicked()
+    resp.on_hover_text(crate::i18n::t("Toggle sidebar"))
+        .clicked()
 }

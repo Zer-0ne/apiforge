@@ -1,6 +1,7 @@
 //! ApiForge desktop shell: window setup, icon generation and eframe bootstrap.
 
 mod app;
+mod i18n;
 mod modals;
 mod request;
 mod response;
@@ -74,6 +75,7 @@ fn main() -> eframe::Result {
     if let Some(code) = apiforge::cli::maybe_run(&args) {
         std::process::exit(code);
     }
+    i18n::init();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ApiForge")

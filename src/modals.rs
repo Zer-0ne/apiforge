@@ -682,6 +682,16 @@ impl ApiForge {
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.retry_delay_ms).range(0..=60_000).speed(10.0))
                                                     .changed();
                                                 ui.end_row();
+                                                ui.label(RichText::new(crate::i18n::t("Language")).color(crate::theme::text_dim()));
+                                                ui.horizontal(|ui| {
+                                                    for lang in crate::i18n::Lang::ALL {
+                                                        let selected = crate::i18n::current() == lang;
+                                                        if ui.selectable_label(selected, lang.name()).clicked() {
+                                                            crate::i18n::set(lang);
+                                                        }
+                                                    }
+                                                });
+                                                ui.end_row();
                                                 ui.label(RichText::new("Follow redirects").color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.follow_redirects).changed();
                                                 ui.end_row();
