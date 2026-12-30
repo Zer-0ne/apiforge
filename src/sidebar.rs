@@ -171,8 +171,9 @@ impl ApiForge {
         // Title and actions share one row, so the actions stay compact enough
         // for the longer translations.
         let action = |ui: &mut Ui, label: &str, enabled: bool| {
-            let text = RichText::new(label).font(FontId::new(11.5, medium_family()));
+            let text = RichText::new(label).font(FontId::new(13.0, medium_family()));
             ui.add_enabled(enabled, egui::Button::new(text).frame(false))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
         };
         ui.horizontal(|ui| {
             section_label(ui, crate::i18n::t("COLLECTIONS"));
