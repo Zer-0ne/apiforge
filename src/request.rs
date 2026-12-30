@@ -95,7 +95,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                 );
                 if settings.show_url_tooltip && !tab.spec.url.trim().is_empty() {
                     let resolved = store.var_bag_for(collection_id).resolve(&tab.spec.url);
-                    resp = resp.on_hover_text(format!("Sends to: {resolved}"));
+                    resp = resp.on_hover_text(crate::i18n::tf("Sends to: {}", &[&(resolved)]));
                 }
                 if tab.focus_url {
                     resp.request_focus();
@@ -335,7 +335,7 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
                 Auth::Inherit | Auth::None => {
                     "No auth configured on parents (effective: No auth)".to_string()
                 }
-                other => format!("Effective inherited auth: {}", other.type_label()),
+                other => crate::i18n::tf("Effective inherited auth: {}", &[&(other.type_label())]),
             };
             ui.label(
                 RichText::new(label)
@@ -463,9 +463,9 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             code_editor(ui, text, "Request body", 12);
             ui.add_space(4.0);
             ui.label(
-                RichText::new(format!(
-                    "Sent as {}. {{{{variables}}}} resolve before sending.",
-                    lang.content_type()
+                RichText::new(crate::i18n::tf(
+                    "Sent as {}. {{variables}} resolve before sending.",
+                    &[&(lang.content_type())],
                 ))
                 .size(11.5)
                 .color(crate::theme::text_faint()),

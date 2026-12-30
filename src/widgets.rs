@@ -760,12 +760,15 @@ pub fn auth_editor(
                 ui.label(RichText::new(crate::i18n::t("Add to")).color(crate::theme::text_dim()));
                 egui::ComboBox::from_id_salt(ui.next_auto_id())
                     .selected_text(match location {
-                        ApiKeyLocation::Header => "Header",
-                        ApiKeyLocation::Query => "Query params",
+                        ApiKeyLocation::Header => crate::i18n::t("Header"),
+                        ApiKeyLocation::Query => crate::i18n::t("Query params"),
                     })
                     .show_ui(ui, |ui| {
                         if ui
-                            .selectable_label(*location == ApiKeyLocation::Header, "Header")
+                            .selectable_label(
+                                *location == ApiKeyLocation::Header,
+                                crate::i18n::t("Header"),
+                            )
                             .clicked()
                             && *location != ApiKeyLocation::Header
                         {
@@ -773,7 +776,10 @@ pub fn auth_editor(
                             dirty = true;
                         }
                         if ui
-                            .selectable_label(*location == ApiKeyLocation::Query, "Query params")
+                            .selectable_label(
+                                *location == ApiKeyLocation::Query,
+                                crate::i18n::t("Query params"),
+                            )
                             .clicked()
                             && *location != ApiKeyLocation::Query
                         {
@@ -915,12 +921,12 @@ pub fn auth_editor(
             if *expires_at > 0 {
                 let (txt, col) = if *expires_at <= now {
                     (
-                        format!("Access token expired {} s ago", now - *expires_at),
+                        crate::i18n::tf("Access token expired {} s ago", &[&(now - *expires_at)]),
                         crate::theme::err(),
                     )
                 } else {
                     (
-                        format!("Access token expires in {} s", *expires_at - now),
+                        crate::i18n::tf("Access token expires in {} s", &[&(*expires_at - now)]),
                         crate::theme::ok(),
                     )
                 };

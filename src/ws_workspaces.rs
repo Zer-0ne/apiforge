@@ -94,7 +94,7 @@ pub struct WorkspaceBundle {
 /// (`apiforge://share/workspace/<base64(compact json)>`).
 pub fn build_bundle_json(name: &str, store: &Store) -> Result<(String, String), String> {
     let mut store_val = serde_json::to_value(store)
-        .map_err(|e| format!("Could not serialise the workspace: {e}"))?;
+        .map_err(|e| crate::i18n::tf("Could not serialise the workspace: {}", &[&(e)]))?;
     // Secrets unlocked from the vault are never serialised with the store, and
     // any literal copies typed elsewhere are replaced with {{vault:NAME}}.
     if !store.vault.is_empty() {
@@ -116,9 +116,9 @@ pub fn build_bundle_json(name: &str, store: &Store) -> Result<(String, String), 
         store: store_val,
     };
     let json = serde_json::to_string_pretty(&bundle)
-        .map_err(|e| format!("Could not serialise bundle JSON: {e}"))?;
+        .map_err(|e| crate::i18n::tf("Could not serialise bundle JSON: {}", &[&(e)]))?;
     let compact = serde_json::to_string(&bundle)
-        .map_err(|e| format!("Could not serialise bundle JSON: {e}"))?;
+        .map_err(|e| crate::i18n::tf("Could not serialise bundle JSON: {}", &[&(e)]))?;
     let link = format!(
         "{BUNDLE_LINK_PREFIX}{}",
         apiforge::auth::base64_encode(compact.as_bytes())
@@ -145,19 +145,26 @@ pub fn parse_bundle(text: &str) -> Result<(String, Store), String> {
     } else {
         t.to_string()
     };
-    let bundle: WorkspaceBundle =
-        serde_json::from_str(&raw).map_err(|e| format!("Not a valid workspace bundle: {e}"))?;
+    let bundle: WorkspaceBundle = serde_json::from_str(&raw)
+        .map_err(|e| crate::i18n::tf("Not a valid workspace bundle: {}", &[&(e)]))?;
     if bundle.format != BUNDLE_FORMAT {
-        return Err(format!(
-            "Unsupported bundle format \"{}\" (expected {BUNDLE_FORMAT})",
-            bundle.format
+        return Err(crate::i18n::tf(
+            "Unsupported bundle format \"{}\" (expected {})",
+            &[&(bundle.format), &(BUNDLE_FORMAT)],
         ));
     }
     if bundle.version != 1 {
-        return Err(format!("Unsupported bundle version {}", bundle.version));
+        return Err(crate::i18n::tf(
+            "Unsupported bundle version {}",
+            &[&(bundle.version)],
+        ));
     }
-    let store: Store = serde_json::from_value(bundle.store)
-        .map_err(|e| format!("Bundle store does not match the ApiForge store schema: {e}"))?;
+    let store: Store = serde_json::from_value(bundle.store).map_err(|e| {
+        crate::i18n::tf(
+            "Bundle store does not match the ApiForge store schema: {}",
+            &[&(e)],
+        )
+    })?;
     let name = if bundle.name.trim().is_empty() {
         "Imported workspace".into()
     } else {
@@ -278,7 +285,10 @@ impl ApiForge {
         open_initial_tab(self);
         save_cfg(self);
         let name = self.active_workspace_name();
-        self.toast(format!("Switched to workspace \"{name}\""), ToastKind::Info);
+        self.toast(
+            crate::i18n::tf("Switched to workspace \"{}\"", &[&(name)]),
+            ToastKind::Info,
+        );
     }
 
     pub(crate) fn create_workspace(&mut self, name: &str) {
@@ -302,7 +312,10 @@ impl ApiForge {
         save_cfg(self);
         self.touch();
         self.persist();
-        self.toast(format!("Workspace \"{name}\" created"), ToastKind::Ok);
+        self.toast(
+            crate::i18n::tf("Workspace \"{}\" created", &[&(name)]),
+            ToastKind::Ok,
+        );
     }
 
     pub(crate) fn rename_workspace(&mut self, name: &str) {
@@ -351,7 +364,10 @@ impl ApiForge {
             self.workspaces.remove(pos);
         }
         save_cfg(self);
-        self.toast(format!("Workspace \"{name}\" deleted"), ToastKind::Info);
+        self.toast(
+            crate::i18n::tf("Workspace \"{}\" deleted", &[&(name)]),
+            ToastKind::Info,
+        );
     }
 
     /// Export the active workspace as a portable bundle (pretty JSON + share link).
@@ -381,10 +397,10 @@ impl ApiForge {
         }
         let name = self.active_workspace_name();
         let (json, _link) = build_bundle_json(&name, &self.store)?;
-        let bundle: serde_json::Value =
-            serde_json::from_str(&json).map_err(|e| format!("Could not serialise bundle: {e}"))?;
+        let bundle: serde_json::Value = serde_json::from_str(&json)
+            .map_err(|e| crate::i18n::tf("Could not serialise bundle: {}", &[&(e)]))?;
         let compact = serde_json::to_string(&bundle)
-            .map_err(|e| format!("Could not serialise bundle: {e}"))?;
+            .map_err(|e| crate::i18n::tf("Could not serialise bundle: {}", &[&(e)]))?;
         let identity = data_dir().join("nostr_identity.json");
         let keys = apiforge::nostr::load_or_create_identity(&identity)?;
         let recipient = encrypt_to.trim().to_ascii_lowercase();
@@ -421,9 +437,9 @@ impl ApiForge {
                 .iter()
                 .map(|(u, r)| format!("{u}: {}", r.clone().err().unwrap_or_default()))
                 .collect();
-            return Err(format!(
+            return Err(crate::i18n::tf(
                 "Publish failed on all relays — {}",
-                errs.join("; ")
+                &[&(errs.join("; "))],
             ));
         }
         Ok(apiforge::nostr::build_share_link_for_event(&ok, &event))
@@ -456,9 +472,9 @@ impl ApiForge {
                 .iter()
                 .map(|(u, r)| format!("{u}: {}", r.clone().err().unwrap_or_default()))
                 .collect();
-            return Err(format!(
+            return Err(crate::i18n::tf(
                 "Deletion request failed on all relays — {}",
-                errs.join("; ")
+                &[&(errs.join("; "))],
             ));
         }
         Ok(ok.len())
@@ -470,10 +486,9 @@ impl ApiForge {
         let (id, relays) = resolve_nostr_link(link)?;
         let event = apiforge::nostr::fetch_event(&relays, &id, std::time::Duration::from_secs(8))?;
         if event.kind != apiforge::nostr::WORKSPACE_KIND {
-            return Err(format!(
+            return Err(crate::i18n::tf(
                 "Nostr event kind {} is not a workspace bundle (expected {})",
-                event.kind,
-                apiforge::nostr::WORKSPACE_KIND
+                &[&(event.kind), &(apiforge::nostr::WORKSPACE_KIND)],
             ));
         }
         let encrypted = event
@@ -491,7 +506,9 @@ impl ApiForge {
             let keys = apiforge::nostr::load_or_create_identity(&identity)?;
             let plain =
                 apiforge::nostr::nip44::decrypt(&keys.secret_hex, &event.pubkey, &event.content)
-                    .map_err(|e| format!("Could not decrypt the shared bundle: {e}"))?;
+                    .map_err(|e| {
+                        crate::i18n::tf("Could not decrypt the shared bundle: {}", &[&(e)])
+                    })?;
             return Ok(plain);
         }
         Ok(event.content)
@@ -507,21 +524,21 @@ impl ApiForge {
             text
         };
         let (base_name, store) = parse_bundle(text)?;
-        let mut name = format!("{base_name} (imported)");
+        let mut name = crate::i18n::tf("{} (imported)", &[&(base_name)]);
         let mut n = 2;
         while self.workspaces.iter().any(|w| w.name == name) {
-            name = format!("{base_name} (imported {n})");
+            name = crate::i18n::tf("{} (imported {})", &[&(base_name), &(n)]);
             n += 1;
         }
         let id = new_id("ws");
         let path = ws_store_path(&id);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
-                .map_err(|e| format!("Could not create workspace folder: {e}"))?;
+                .map_err(|e| crate::i18n::tf("Could not create workspace folder: {}", &[&(e)]))?;
         }
-        store
-            .save(&path)
-            .map_err(|e| format!("Could not write imported workspace store: {e}"))?;
+        store.save(&path).map_err(|e| {
+            crate::i18n::tf("Could not write imported workspace store: {}", &[&(e)])
+        })?;
         self.workspaces.push(Workspace {
             id: id.clone(),
             name: name.clone(),
@@ -567,12 +584,15 @@ impl ApiForge {
                 self.ws.outbox.clear();
                 self.ws.note(
                     WsKind::Sys,
-                    format!("Connected to {url} (handshake HTTP {http_status})"),
+                    crate::i18n::tf(
+                        "Connected to {} (handshake HTTP {})",
+                        &[&(url), &(http_status)],
+                    ),
                 );
                 self.ws.status = "Connected".into();
             }
             Err(e) => {
-                let msg = format!("Connect failed: {e}");
+                let msg = crate::i18n::tf("Connect failed: {}", &[&(e)]);
                 self.ws.note(WsKind::Err, msg.clone());
                 self.ws.status = msg;
             }
@@ -629,7 +649,7 @@ impl ApiForge {
                             }),
                             Message::Binary(b) => lines.push(WsLine {
                                 kind: WsKind::In,
-                                text: format!("<binary frame, {} bytes>", b.len()),
+                                text: crate::i18n::tf("<binary frame, {} bytes>", &[&(b.len())]),
                             }),
                             Message::Close(frame) => {
                                 let why = frame
@@ -637,9 +657,12 @@ impl ApiForge {
                                     .unwrap_or_default();
                                 lines.push(WsLine {
                                     kind: WsKind::Sys,
-                                    text: format!("Server closed the connection {why}")
-                                        .trim()
-                                        .to_string(),
+                                    text: crate::i18n::tf(
+                                        "Server closed the connection {}",
+                                        &[&(why)],
+                                    )
+                                    .trim()
+                                    .to_string(),
                                 });
                                 disconnected = true;
                                 break;
@@ -650,7 +673,7 @@ impl ApiForge {
                         Err(e) => {
                             lines.push(WsLine {
                                 kind: WsKind::Err,
-                                text: format!("Socket error: {e}"),
+                                text: crate::i18n::tf("Socket error: {}", &[&(e)]),
                             });
                             disconnected = true;
                             break;
@@ -667,7 +690,7 @@ impl ApiForge {
                                 Err(e) => {
                                     lines.push(WsLine {
                                         kind: WsKind::Err,
-                                        text: format!("Socket error: {e}"),
+                                        text: crate::i18n::tf("Socket error: {}", &[&(e)]),
                                     });
                                     disconnected = true;
                                     break;
@@ -683,7 +706,7 @@ impl ApiForge {
                                 Err(e) => {
                                     lines.push(WsLine {
                                         kind: WsKind::Err,
-                                        text: format!("Send failed: {e}"),
+                                        text: crate::i18n::tf("Send failed: {}", &[&(e)]),
                                     });
                                     disconnected = true;
                                     break;

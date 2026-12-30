@@ -289,7 +289,10 @@ pub fn show_response(
                         out.save_golden = true;
                         ui.close();
                     }
-                    if has_examples > 0 && ui.button(format!("Examples ({has_examples})")).clicked()
+                    if has_examples > 0
+                        && ui
+                            .button(crate::i18n::tf("Examples ({})", &[&(has_examples)]))
+                            .clicked()
                     {
                         out.open_examples = true;
                         ui.close();
@@ -522,10 +525,11 @@ pub fn show_response(
                                 if let Some(v) = tab.resp_view.as_mut() {
                                     v.saved_path = Some(s.clone());
                                 }
-                                out.toast = Some(format!("Response saved to {s}"));
+                                out.toast = Some(crate::i18n::tf("Response saved to {}", &[&(s)]));
                             }
                             Err(e) => {
-                                out.toast = Some(format!("Could not save response: {e}"));
+                                out.toast =
+                                    Some(crate::i18n::tf("Could not save response: {}", &[&(e)]));
                             }
                         }
                     }
@@ -665,9 +669,9 @@ fn show_saved_body_card(ui: &mut Ui, path: &str, size: usize) -> bool {
                 chip(ui, "SAVED TO DISK", crate::theme::accent());
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new(format!(
+                    RichText::new(crate::i18n::tf(
                         "Response body saved to disk ({})",
-                        apiforge::http::human_size(size)
+                        &[&(apiforge::http::human_size(size))],
                     ))
                     .font(FontId::new(13.0, semibold_family()))
                     .color(crate::theme::text()),
@@ -725,9 +729,9 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
     if !tab.tests.is_empty() {
         let passed = tab.tests.iter().filter(|t| t.passed).count();
         ui.label(
-            RichText::new(format!(
-                "Test results · {passed}/{} passed",
-                tab.tests.len()
+            RichText::new(crate::i18n::tf(
+                "Test results · {}/{} passed",
+                &[&(passed), &(tab.tests.len())],
             ))
             .font(FontId::new(12.5, semibold_family()))
             .color(if passed == tab.tests.len() {
@@ -857,10 +861,12 @@ fn show_binary_body(
         );
         if preview_len < total_len {
             ui.label(
-                RichText::new(format!(
+                RichText::new(crate::i18n::tf(
                     "hex shows first {} of {}",
-                    apiforge::http::human_size(preview_len),
-                    apiforge::http::human_size(total_len)
+                    &[
+                        &(apiforge::http::human_size(preview_len)),
+                        &(apiforge::http::human_size(total_len)),
+                    ],
                 ))
                 .size(11.0)
                 .color(crate::theme::text_faint()),
@@ -887,7 +893,7 @@ fn show_binary_body(
         ui.add_space(4.0);
         ui.add(
             egui::Label::new(
-                RichText::new(format!("Saved to: {p}"))
+                RichText::new(crate::i18n::tf("Saved to: {}", &[&(p)]))
                     .font(FontId::monospace(11.5))
                     .color(crate::theme::text_faint()),
             )
