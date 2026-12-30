@@ -8,6 +8,7 @@ mod response;
 mod sidebar;
 mod theme;
 mod widgets;
+mod window;
 mod ws_workspaces;
 
 use eframe::egui;
@@ -76,11 +77,13 @@ fn main() -> eframe::Result {
         std::process::exit(code);
     }
     i18n::init();
+    let geometry = window::load();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("ApiForge")
             .with_app_id("apiforge")
-            .with_inner_size([1400.0, 900.0])
+            .with_inner_size(geometry.size)
+            .with_maximized(geometry.maximized)
             .with_min_inner_size([640.0, 480.0])
             .with_icon(Arc::new(app_icon())),
         glow_options: eframe::egui_glow::GlowConfiguration {
