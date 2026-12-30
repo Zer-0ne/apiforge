@@ -2037,13 +2037,16 @@ impl ApiForge {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!(
+                        RichText::new(crate::i18n::tf(
                             "{} · {} requests",
-                            self.store
-                                .active_env
-                                .clone()
-                                .unwrap_or_else(|| "No environment".into()),
-                            count
+                            &[
+                                &(self
+                                    .store
+                                    .active_env
+                                    .clone()
+                                    .unwrap_or_else(|| crate::i18n::t("No environment").into())),
+                                &(count),
+                            ],
                         ))
                         .size(10.5)
                         .color(crate::theme::text_faint()),
@@ -2244,14 +2247,11 @@ impl ApiForge {
 
             ui.add_space(8.0);
             let search_label = if compact_bar {
-                "Search".to_string()
+                crate::i18n::t("Search").to_string()
             } else {
-                format!(
-                    "Search…  {}",
-                    apiforge::keys::pretty_shortcut(
+                crate::i18n::tf("Search…  {}", &[&(apiforge::keys::pretty_shortcut(
                         &self.store.settings.shortcuts.global_search
-                    )
-                )
+                    ))])
             };
             let search_btn = egui::Button::new(
                 RichText::new(search_label)

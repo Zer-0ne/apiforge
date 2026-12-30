@@ -314,12 +314,15 @@ impl ApiForge {
             w.name = name.to_string();
         }
         save_cfg(self);
-        self.toast("Workspace renamed", ToastKind::Ok);
+        self.toast(crate::i18n::t("Workspace renamed"), ToastKind::Ok);
     }
 
     pub(crate) fn delete_workspace(&mut self, id: &str) {
         if self.workspaces.len() <= 1 {
-            self.toast("The last workspace cannot be deleted", ToastKind::Warn);
+            self.toast(
+                crate::i18n::t("The last workspace cannot be deleted"),
+                ToastKind::Warn,
+            );
             return;
         }
         let Some(pos) = self.workspaces.iter().position(|w| w.id == id) else {

@@ -1,4 +1,4 @@
-//! Interface translations (English, French, German).
+//! Interface translations (English, French, German, Italian, Spanish).
 //!
 //! The English source text is the lookup key; a missing entry falls back to it.
 
@@ -12,16 +12,20 @@ pub enum Lang {
     En,
     Fr,
     De,
+    It,
+    Es,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 3] = [Lang::En, Lang::Fr, Lang::De];
+    pub const ALL: [Lang; 5] = [Lang::En, Lang::Fr, Lang::De, Lang::It, Lang::Es];
 
     pub fn name(self) -> &'static str {
         match self {
-            Lang::En => "English",
-            Lang::Fr => "Français",
-            Lang::De => "Deutsch",
+            Lang::En => t("English"),
+            Lang::Fr => t("French"),
+            Lang::De => t("German"),
+            Lang::It => t("Italian"),
+            Lang::Es => t("Spanish"),
         }
     }
 
@@ -30,6 +34,8 @@ impl Lang {
             Lang::En => "en",
             Lang::Fr => "fr",
             Lang::De => "de",
+            Lang::It => "it",
+            Lang::Es => "es",
         }
     }
 
@@ -38,14 +44,16 @@ impl Lang {
             Lang::En => include_str!("../locales/en.json"),
             Lang::Fr => include_str!("../locales/fr.json"),
             Lang::De => include_str!("../locales/de.json"),
+            Lang::It => include_str!("../locales/it.json"),
+            Lang::Es => include_str!("../locales/es.json"),
         }
     }
 }
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
-fn tables() -> &'static [HashMap<String, String>; 3] {
-    static TABLES: OnceLock<[HashMap<String, String>; 3]> = OnceLock::new();
+fn tables() -> &'static [HashMap<String, String>; 5] {
+    static TABLES: OnceLock<[HashMap<String, String>; 5]> = OnceLock::new();
     TABLES.get_or_init(|| {
         Lang::ALL.map(|lang| serde_json::from_str(lang.source()).unwrap_or_default())
     })
@@ -80,15 +88,29 @@ pub fn t(key: &'static str) -> &'static str {
         .map_or(key, String::as_str)
 }
 
+/// Translate a template and fill each `{}` with the next argument.
+pub fn tf(key: &'static str, args: &[&dyn std::fmt::Display]) -> String {
+    let mut parts = t(key).split("{}");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    let mut args = args.iter();
+    for part in parts {
+        if let Some(arg) = args.next() {
+            out.push_str(&arg.to_string());
+        }
+        out.push_str(part);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn every_locale_has_the_same_keys() {
-        let [en, fr, de] = tables();
+        let [en, fr, de, it, es] = tables();
         assert!(!en.is_empty());
-        for table in [fr, de] {
+        for table in [fr, de, it, es] {
             assert_eq!(table.len(), en.len());
             assert!(en.keys().all(|k| table.contains_key(k)));
         }

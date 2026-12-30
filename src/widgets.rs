@@ -20,20 +20,24 @@ fn pointer(ui: &Ui, resp: &Response, enabled: bool) {
 
 /// Filled ember button used for the primary action (Send / Save in dialogs).
 pub fn brand_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    ui.add_enabled(
+    let resp = ui.add_enabled(
         enabled,
         ShadcnButton::new(label).size(ShadcnButtonSize::Default),
-    )
+    );
+    pointer(ui, &resp, enabled);
+    resp
 }
 
 /// Outlined button for secondary actions.
 pub fn secondary_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    ui.add_enabled(
+    let resp = ui.add_enabled(
         enabled,
         ShadcnButton::new(label)
             .variant(ShadcnButtonVariant::Outline)
             .size(ShadcnButtonSize::Default),
-    )
+    );
+    pointer(ui, &resp, enabled);
+    resp
 }
 
 /// Small keyboard keycap, e.g. Ctrl+Enter.
@@ -43,12 +47,14 @@ pub fn kbd(ui: &mut Ui, label: &str) -> Response {
 
 /// Text-only button that lights up on hover.
 pub fn ghost_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
-    ui.add_enabled(
+    let resp = ui.add_enabled(
         enabled,
         ShadcnButton::new(label)
             .variant(ShadcnButtonVariant::Ghost)
             .size(ShadcnButtonSize::Sm),
-    )
+    );
+    pointer(ui, &resp, enabled);
+    resp
 }
 
 /// Square icon-sized button (28x28) with a text glyph.
@@ -382,7 +388,7 @@ pub fn kv_editor(
                             }
                             changed = true;
                         }
-                        if icon_button(ui, "×", "Remove row").clicked() {
+                        if icon_button(ui, "×", crate::i18n::t("Remove row")).clicked() {
                             delete = Some(i);
                         }
                     });
@@ -419,7 +425,7 @@ pub fn kv_editor(
         }
         if ui
             .add(
-                ShadcnButton::new("+ Add row")
+                ShadcnButton::new(crate::i18n::t("+ Add row"))
                     .variant(ShadcnButtonVariant::Ghost)
                     .size(ShadcnButtonSize::Sm),
             )
@@ -447,7 +453,7 @@ pub fn kv_editor(
     ui.painter().text(
         egui::pos2(hrect.min.x + key_x + text_pad, hrect.center().y),
         Align2::LEFT_CENTER,
-        "KEY",
+        crate::i18n::t("KEY"),
         head_font.clone(),
         crate::theme::text_faint(),
     );
@@ -457,7 +463,7 @@ pub fn kv_editor(
             hrect.center().y,
         ),
         Align2::LEFT_CENTER,
-        "VALUE",
+        crate::i18n::t("VALUE"),
         head_font,
         crate::theme::text_faint(),
     );
@@ -543,7 +549,7 @@ pub fn kv_editor(
                     Stroke::new(1.0, crate::theme::accent()),
                 );
             }
-            if icon_button(ui, "×", "Remove row").clicked() {
+            if icon_button(ui, "×", crate::i18n::t("Remove row")).clicked() {
                 delete = Some(i);
             }
         });
@@ -566,7 +572,7 @@ pub fn kv_editor(
 
     if ui
         .add(
-            ShadcnButton::new("+ Add row")
+            ShadcnButton::new(crate::i18n::t("+ Add row"))
                 .variant(ShadcnButtonVariant::Ghost)
                 .size(ShadcnButtonSize::Sm),
         )
@@ -652,7 +658,7 @@ pub fn auth_editor(
     let mut kind = auth.type_key();
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("AUTH TYPE")
+            RichText::new(crate::i18n::t("AUTH TYPE"))
                 .font(FontId::new(10.5, semibold_family()))
                 .color(crate::theme::text_faint()),
         );
@@ -694,23 +700,23 @@ pub fn auth_editor(
     match auth {
         A::None => {
             ui.label(
-                RichText::new("No authorization header is added.")
+                RichText::new(crate::i18n::t("No authorization header is added."))
                     .size(12.0)
                     .color(crate::theme::text_faint()),
             );
         }
         A::Inherit => {
             ui.label(
-                RichText::new(
+                RichText::new(crate::i18n::t(
                     "Uses the auth configured on the parent folder or collection (or none).",
-                )
+                ))
                 .size(12.0)
                 .color(crate::theme::text_faint()),
             );
         }
         A::Bearer { token } => {
             ui.label(
-                RichText::new("BEARER TOKEN")
+                RichText::new(crate::i18n::t("BEARER TOKEN"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -718,14 +724,14 @@ pub fn auth_editor(
         }
         A::Basic { username, password } => {
             ui.label(
-                RichText::new("USERNAME")
+                RichText::new(crate::i18n::t("USERNAME"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, username, "username", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("PASSWORD")
+                RichText::new(crate::i18n::t("PASSWORD"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -737,21 +743,21 @@ pub fn auth_editor(
             location,
         } => {
             ui.label(
-                RichText::new("KEY")
+                RichText::new(crate::i18n::t("KEY"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, key, "X-API-Key", true, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("VALUE")
+                RichText::new(crate::i18n::t("VALUE"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, value, "{{api_key}}", true, Some(w)).changed();
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Add to").color(crate::theme::text_dim()));
+                ui.label(RichText::new(crate::i18n::t("Add to")).color(crate::theme::text_dim()));
                 egui::ComboBox::from_id_salt(ui.next_auto_id())
                     .selected_text(match location {
                         ApiKeyLocation::Header => "Header",
@@ -795,7 +801,7 @@ pub fn auth_editor(
         } => {
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("GRANT TYPE")
+                    RichText::new(crate::i18n::t("GRANT TYPE"))
                         .font(FontId::new(10.5, semibold_family()))
                         .color(crate::theme::text_faint()),
                 );
@@ -815,7 +821,7 @@ pub fn auth_editor(
             ui.add_space(4.0);
             if *grant == OAuthGrant::AuthorizationCode {
                 ui.label(
-                    RichText::new("AUTH URL")
+                    RichText::new(crate::i18n::t("AUTH URL"))
                         .font(FontId::new(10.5, semibold_family()))
                         .color(crate::theme::text_faint()),
                 );
@@ -823,7 +829,7 @@ pub fn auth_editor(
                     text_input(ui, auth_url, "https://provider/authorize", true, Some(w)).changed();
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("REDIRECT URI")
+                    RichText::new(crate::i18n::t("REDIRECT URI"))
                         .font(FontId::new(10.5, semibold_family()))
                         .color(crate::theme::text_faint()),
                 );
@@ -832,21 +838,21 @@ pub fn auth_editor(
                 ui.add_space(4.0);
             }
             ui.label(
-                RichText::new("TOKEN URL")
+                RichText::new(crate::i18n::t("TOKEN URL"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, token_url, "https://provider/token", true, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("CLIENT ID")
+                RichText::new(crate::i18n::t("CLIENT ID"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, client_id, "client id", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("CLIENT SECRET")
+                RichText::new(crate::i18n::t("CLIENT SECRET"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -854,7 +860,7 @@ pub fn auth_editor(
                 text_input_password(ui, client_secret, "client secret", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("SCOPE")
+                RichText::new(crate::i18n::t("SCOPE"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -862,14 +868,14 @@ pub fn auth_editor(
             if *grant == OAuthGrant::Password {
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("USERNAME")
+                    RichText::new(crate::i18n::t("USERNAME"))
                         .font(FontId::new(10.5, semibold_family()))
                         .color(crate::theme::text_faint()),
                 );
                 dirty |= text_input(ui, username, "username", false, Some(w)).changed();
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("PASSWORD")
+                    RichText::new(crate::i18n::t("PASSWORD"))
                         .font(FontId::new(10.5, semibold_family()))
                         .color(crate::theme::text_faint()),
                 );
@@ -877,7 +883,7 @@ pub fn auth_editor(
             }
             ui.add_space(4.0);
             ui.label(
-                RichText::new("ACCESS TOKEN")
+                RichText::new(crate::i18n::t("ACCESS TOKEN"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -885,14 +891,14 @@ pub fn auth_editor(
                 text_input(ui, token, "Paste token or use Fetch token", true, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("HEADER PREFIX")
+                RichText::new(crate::i18n::t("HEADER PREFIX"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, header_prefix, "Bearer", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("REFRESH TOKEN")
+                RichText::new(crate::i18n::t("REFRESH TOKEN"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -922,7 +928,7 @@ pub fn auth_editor(
             } else {
                 ui.label(
                     RichText::new(
-                        "Access token expiry unknown (set when the token endpoint returns expires_in)",
+                        crate::i18n::t("Access token expiry unknown (set when the token endpoint returns expires_in)"),
                     )
                     .size(11.0)
                     .color(crate::theme::text_faint()),
@@ -931,7 +937,7 @@ pub fn auth_editor(
             dirty |= checkbox(ui, auto_refresh).changed();
             ui.label(
                 RichText::new(
-                    "Auto-refresh 30 s before expiry using the refresh token (grant_type=refresh_token); refreshed tokens are saved back to this auth config",
+                    crate::i18n::t("Auto-refresh 30 s before expiry using the refresh token (grant_type=refresh_token); refreshed tokens are saved back to this auth config"),
                 )
                 .size(11.0)
                 .color(crate::theme::text_dim()),
@@ -973,7 +979,7 @@ pub fn auth_editor(
         }
         A::Jwt { token, prefix } => {
             ui.label(
-                RichText::new("TOKEN (JWT)")
+                RichText::new(crate::i18n::t("TOKEN (JWT)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -987,7 +993,7 @@ pub fn auth_editor(
             .changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("HEADER PREFIX")
+                RichText::new(crate::i18n::t("HEADER PREFIX"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -997,7 +1003,7 @@ pub fn auth_editor(
                 match auth_lib::jwt_decode_payload(token) {
                     Some(payload) => {
                         ui.label(
-                            RichText::new("DECODED PAYLOAD (display only)")
+                            RichText::new(crate::i18n::t("DECODED PAYLOAD (display only)"))
                                 .font(FontId::new(10.5, semibold_family()))
                                 .color(crate::theme::text_faint()),
                         );
@@ -1012,7 +1018,7 @@ pub fn auth_editor(
                     }
                     None => {
                         ui.label(
-                            RichText::new("Could not decode as a JWT (expects header.payload.signature with base64url JSON).")
+                            RichText::new(crate::i18n::t("Could not decode as a JWT (expects header.payload.signature with base64url JSON)."))
                                 .size(11.0)
                                 .color(crate::theme::text_faint()),
                         );
@@ -1026,28 +1032,28 @@ pub fn auth_editor(
             domain,
         } => {
             ui.label(
-                RichText::new("USERNAME")
+                RichText::new(crate::i18n::t("USERNAME"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, username, "user", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("PASSWORD")
+                RichText::new(crate::i18n::t("PASSWORD"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input_password(ui, password, "password", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("DOMAIN (optional)")
+                RichText::new(crate::i18n::t("DOMAIN (optional)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, domain, "CORP", false, Some(w)).changed();
             ui.add_space(6.0);
             ui.label(
-                RichText::new("NTLMv2 over HTTP: preemptive Type 1 → 401 with WWW-Authenticate: NTLM <Type 2 challenge> → Type 3 (LMv2 + NTLMv2 responses). Requires the server to keep the connection alive.")
+                RichText::new(crate::i18n::t("NTLMv2 over HTTP: preemptive Type 1 → 401 with WWW-Authenticate: NTLM <Type 2 challenge> → Type 3 (LMv2 + NTLMv2 responses). Requires the server to keep the connection alive."))
                     .size(11.0)
                     .color(crate::theme::text_faint()),
             );
@@ -1059,21 +1065,21 @@ pub fn auth_editor(
             include_hash,
         } => {
             ui.label(
-                RichText::new("AUTH ID")
+                RichText::new(crate::i18n::t("AUTH ID"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, auth_id, "dh37fgj492je", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("AUTH KEY")
+                RichText::new(crate::i18n::t("AUTH KEY"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input_password(ui, auth_key, "shared secret", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("EXT (optional application data)")
+                RichText::new(crate::i18n::t("EXT (optional application data)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1081,13 +1087,15 @@ pub fn auth_editor(
             ui.add_space(4.0);
             dirty |= checkbox(ui, include_hash).changed();
             ui.label(
-                RichText::new("Include SHA-256 payload hash (hash=\"sha256\")")
-                    .size(11.5)
-                    .color(crate::theme::text_dim()),
+                RichText::new(crate::i18n::t(
+                    "Include SHA-256 payload hash (hash=\"sha256\")",
+                ))
+                .size(11.5)
+                .color(crate::theme::text_dim()),
             );
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Signs at send time: Hawk id/ts/nonce/mac (HMAC-SHA256) with host, port, method and path+query from the final request URL.")
+                RichText::new(crate::i18n::t("Signs at send time: Hawk id/ts/nonce/mac (HMAC-SHA256) with host, port, method and path+query from the final request URL."))
                     .size(11.0)
                     .color(crate::theme::text_faint()),
             );
@@ -1102,14 +1110,14 @@ pub fn auth_editor(
             rsa_private_key_pem,
         } => {
             ui.label(
-                RichText::new("CONSUMER KEY")
+                RichText::new(crate::i18n::t("CONSUMER KEY"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, consumer_key, "oauth_consumer_key", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("CONSUMER SECRET")
+                RichText::new(crate::i18n::t("CONSUMER SECRET"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1117,14 +1125,14 @@ pub fn auth_editor(
                 .changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("TOKEN")
+                RichText::new(crate::i18n::t("TOKEN"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, token, "oauth_token (optional)", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("TOKEN SECRET")
+                RichText::new(crate::i18n::t("TOKEN SECRET"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1133,7 +1141,7 @@ pub fn auth_editor(
                     .changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("SIGNATURE METHOD")
+                RichText::new(crate::i18n::t("SIGNATURE METHOD"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1158,9 +1166,11 @@ pub fn auth_editor(
             ui.add_space(4.0);
             if current == "RSA-SHA1" {
                 ui.label(
-                    RichText::new("RSA PRIVATE KEY PEM (PKCS#8 or PKCS#1, used for RSA-SHA1)")
-                        .font(FontId::new(10.5, semibold_family()))
-                        .color(crate::theme::text_faint()),
+                    RichText::new(crate::i18n::t(
+                        "RSA PRIVATE KEY PEM (PKCS#8 or PKCS#1, used for RSA-SHA1)",
+                    ))
+                    .font(FontId::new(10.5, semibold_family()))
+                    .color(crate::theme::text_faint()),
                 );
                 dirty |= text_input(
                     ui,
@@ -1173,28 +1183,28 @@ pub fn auth_editor(
                 ui.add_space(4.0);
             }
             ui.label(
-                RichText::new("REALM (optional)")
+                RichText::new(crate::i18n::t("REALM (optional)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, realm, "Example", false, Some(w)).changed();
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Signs at send time (RFC 5849): OAuth 1.0 header with oauth_consumer_key/nonce/timestamp/token/version/signature; query + application/x-www-form-urlencoded body params are included in the signature base string.")
+                RichText::new(crate::i18n::t("Signs at send time (RFC 5849): OAuth 1.0 header with oauth_consumer_key/nonce/timestamp/token/version/signature; query + application/x-www-form-urlencoded body params are included in the signature base string."))
                     .size(11.0)
                     .color(crate::theme::text_faint()),
             );
         }
         A::Digest { username, password } => {
             ui.label(
-                RichText::new("USERNAME")
+                RichText::new(crate::i18n::t("USERNAME"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, username, "username", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("PASSWORD")
+                RichText::new(crate::i18n::t("PASSWORD"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1206,7 +1216,7 @@ pub fn auth_editor(
             access_token,
         } => {
             ui.label(
-                RichText::new("CLIENT TOKEN")
+                RichText::new(crate::i18n::t("CLIENT TOKEN"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1214,7 +1224,7 @@ pub fn auth_editor(
                 text_input(ui, client_token, "akab-client-token-...", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("CLIENT SECRET")
+                RichText::new(crate::i18n::t("CLIENT SECRET"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1222,7 +1232,7 @@ pub fn auth_editor(
                 text_input_password(ui, client_secret, "client secret", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("ACCESS TOKEN")
+                RichText::new(crate::i18n::t("ACCESS TOKEN"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1230,7 +1240,7 @@ pub fn auth_editor(
                 .changed();
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Signs at send time (EG1-HMAC-SHA256): timestamp/nonce/signing key from the client secret, SHA-256 content hash for POST/PUT/PATCH bodies, and a canonical request over method, scheme, host, path+query, content-type and host headers.")
+                RichText::new(crate::i18n::t("Signs at send time (EG1-HMAC-SHA256): timestamp/nonce/signing key from the client secret, SHA-256 content hash for POST/PUT/PATCH bodies, and a canonical request over method, scheme, host, path+query, content-type and host headers."))
                     .size(11.0)
                     .color(crate::theme::text_faint()),
             );
@@ -1243,35 +1253,37 @@ pub fn auth_editor(
             private_key_pem,
         } => {
             ui.label(
-                RichText::new("ISSUER (iss)")
+                RichText::new(crate::i18n::t("ISSUER (iss)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, issuer, "my-service", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("KEY ID (kid)")
+                RichText::new(crate::i18n::t("KEY ID (kid)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, key_id, "my-service/key-1", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("AUDIENCE (aud)")
+                RichText::new(crate::i18n::t("AUDIENCE (aud)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, audience, "target-service", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("SUBJECT (sub, optional, defaults to issuer)")
-                    .font(FontId::new(10.5, semibold_family()))
-                    .color(crate::theme::text_faint()),
+                RichText::new(crate::i18n::t(
+                    "SUBJECT (sub, optional, defaults to issuer)",
+                ))
+                .font(FontId::new(10.5, semibold_family()))
+                .color(crate::theme::text_faint()),
             );
             dirty |= text_input(ui, subject, "user or service id", false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
-                RichText::new("PRIVATE KEY (PKCS#8 PEM)")
+                RichText::new(crate::i18n::t("PRIVATE KEY (PKCS#8 PEM)"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
@@ -1284,7 +1296,7 @@ pub fn auth_editor(
             .changed();
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Signs at send time: RS256 JWT (alg/kid header; iss/sub/aud/iat/exp/jti/qsh claims) from the PKCS#8 RSA key, sent as Authorization: Bearer <jwt>. qsh = base64url(SHA-256(canonical request)).")
+                RichText::new(crate::i18n::t("Signs at send time: RS256 JWT (alg/kid header; iss/sub/aud/iat/exp/jti/qsh claims) from the PKCS#8 RSA key, sent as Authorization: Bearer <jwt>. qsh = base64url(SHA-256(canonical request))."))
                     .size(11.0)
                     .color(crate::theme::text_faint()),
             );
@@ -1312,10 +1324,10 @@ fn collect_oauth_fetch(
     let mut fetched = None;
     match grant {
         OAuthGrant::AuthorizationCode => {
-            ui.label(RichText::new("Open the authorization URL (with your client_id & redirect_uri), approve, then paste the code:").size(11.0).color(crate::theme::text_faint()));
+            ui.label(RichText::new(crate::i18n::t("Open the authorization URL (with your client_id & redirect_uri), approve, then paste the code:")).size(11.0).color(crate::theme::text_faint()));
             if !bag.resolve(auth_url).trim().is_empty() {
                 let url = bag.resolve(auth_url);
-                if ghost_button(ui, "Copy auth URL", true).clicked() {
+                if ghost_button(ui, crate::i18n::t("Copy auth URL"), true).clicked() {
                     ui.ctx().copy_text(url);
                 }
             }
@@ -1338,7 +1350,7 @@ fn collect_oauth_fetch(
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if secondary_button(ui, "Authorize in browser", !flow_pending).clicked() {
+                if secondary_button(ui, crate::i18n::t("Authorize in browser"), !flow_pending).clicked() {
                     match auth_lib::start_oauth_browser_flow(auth.clone(), bag.clone(), settings.clone()) {
                         Ok(url) => {
                             ui.ctx().copy_text(url);
@@ -1350,13 +1362,13 @@ fn collect_oauth_fetch(
                 if flow_pending {
                     ui.add(egui::Spinner::new().size(13.0).color(crate::theme::accent()));
                     ui.label(
-                        RichText::new("Waiting for the browser redirect… (auth URL copied to clipboard; callback listens on the redirect URI)")
+                        RichText::new(crate::i18n::t("Waiting for the browser redirect… (auth URL copied to clipboard; callback listens on the redirect URI)"))
                             .size(11.0)
                             .color(crate::theme::text_dim()),
                     );
                 } else {
                     ui.label(
-                        RichText::new("Local callback listener opens the auth URL in your browser and exchanges the returned code automatically.")
+                        RichText::new(crate::i18n::t("Local callback listener opens the auth URL in your browser and exchanges the returned code automatically."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -1377,7 +1389,9 @@ fn collect_oauth_fetch(
             let w = (ui.available_width() - 140.0).max(120.0);
             text_input(ui, &mut code, "authorization code", true, Some(w));
             ui.data_mut(|d| d.insert_temp(code_id, code.clone()));
-            if secondary_button(ui, "Exchange code", !code.trim().is_empty()).clicked() {
+            if secondary_button(ui, crate::i18n::t("Exchange code"), !code.trim().is_empty())
+                .clicked()
+            {
                 match auth_lib::request_oauth_token(auth, bag, settings, Some(&code), false) {
                     Ok(tokens) => fetched = Some(tokens),
                     Err(e) => {
@@ -1387,7 +1401,7 @@ fn collect_oauth_fetch(
             }
         }
         _ => {
-            if secondary_button(ui, "Fetch token now", true).clicked() {
+            if secondary_button(ui, crate::i18n::t("Fetch token now"), true).clicked() {
                 match auth_lib::request_oauth_token(auth, bag, settings, None, false) {
                     Ok(tokens) => fetched = Some(tokens),
                     Err(e) => {
@@ -1396,9 +1410,9 @@ fn collect_oauth_fetch(
                 }
             }
             ui.label(
-                RichText::new(
+                RichText::new(crate::i18n::t(
                     "Fetches a fresh access token from the token URL using the grant above.",
-                )
+                ))
                 .size(11.0)
                 .color(crate::theme::text_faint()),
             );
@@ -1423,14 +1437,16 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
             let mut file = row.file;
             if ui
                 .add(
-                    egui::Button::new(RichText::new("File").size(11.0).color(if file {
-                        crate::theme::accent()
-                    } else {
-                        crate::theme::text_dim()
-                    }))
+                    egui::Button::new(RichText::new(crate::i18n::t("File")).size(11.0).color(
+                        if file {
+                            crate::theme::accent()
+                        } else {
+                            crate::theme::text_dim()
+                        },
+                    ))
                     .frame(false),
                 )
-                .on_hover_text("Toggle file part (value = file path)")
+                .on_hover_text(crate::i18n::t("Toggle file part (value = file path)"))
                 .clicked()
             {
                 file = !file;
@@ -1439,11 +1455,16 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
             }
             let key_w = ((full_w - 150.0) * 0.32).max(70.0);
             let val_w = (full_w - key_w - 150.0).max(80.0);
-            changed |= text_input(ui, &mut row.key, "key", true, Some(key_w)).changed();
+            changed |=
+                text_input(ui, &mut row.key, crate::i18n::t("key"), true, Some(key_w)).changed();
             changed |= text_input(
                 ui,
                 &mut row.value,
-                if row.file { "file path" } else { "value" },
+                if row.file {
+                    crate::i18n::t("file path")
+                } else {
+                    crate::i18n::t("value")
+                },
                 row.file,
                 Some(val_w),
             )
@@ -1467,7 +1488,7 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
     if ui
         .add(
             egui::Button::new(
-                RichText::new("+ Add part")
+                RichText::new(crate::i18n::t("+ Add part"))
                     .font(FontId::new(12.0, medium_family()))
                     .color(crate::theme::text_dim()),
             )

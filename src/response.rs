@@ -209,13 +209,13 @@ pub fn show_response(
                 RespTab::Raw,
             ];
             let labels_owned = [
-                "Body".to_string(),
+                crate::i18n::t("Body").to_string(),
                 match tests_badge {
-                    Some(n) => format!("Tests ({n})"),
-                    None => "Tests".to_string(),
+                    Some(n) => crate::i18n::tf("Tests ({})", &[&(n)]),
+                    None => crate::i18n::t("Tests").to_string(),
                 },
-                "Headers".to_string(),
-                "Raw".to_string(),
+                crate::i18n::t("Headers").to_string(),
+                crate::i18n::t("Raw").to_string(),
             ];
             let labels: Vec<&str> = labels_owned.iter().map(String::as_str).collect();
             let mut active_idx = order.iter().position(|t| *t == tab.resp_tab).unwrap_or(0);
@@ -397,9 +397,15 @@ pub fn show_response(
 
     if tab.response.is_none() {
         let hint = if tab.spec.url.trim().is_empty() {
-            format!("Pick a request from the sidebar or type a URL. Click Send or press {send_shortcut} to send it.")
+            crate::i18n::tf(
+                "Pick a request from the sidebar or type a URL. Click Send or press {} to send it.",
+                &[&(send_shortcut)],
+            )
         } else {
-            format!("Click Send or press {send_shortcut} to send this request.")
+            crate::i18n::tf(
+                "Click Send or press {} to send this request.",
+                &[&(send_shortcut)],
+            )
         };
         let room = ui.available_height();
         if room < 120.0 {
