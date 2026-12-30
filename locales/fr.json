@@ -673,5 +673,12 @@
   "\"{}\" and its {} request(s) will be removed. History is kept.": "« {} » et ses {} requête(s) seront supprimés. L’historique est conservé.",
   "\"{}\" and its {} request(s) will be removed.": "« {} » et ses {} requête(s) seront supprimés.",
   "\"{}\" will be removed from the collection.": "« {} » sera retiré de la collection.",
-  "\"{}\" and its variables will be removed.": "« {} » et ses variables seront supprimés."
+  "\"{}\" and its variables will be removed.": "« {} » et ses variables seront supprimés.",
+  "New request": "Nouvelle requête",
+  "No history yet": "Aucun historique pour l’instant",
+  "Requests you send will appear here": "Les requêtes envoyées apparaîtront ici",
+  "No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault.": "Pas encore de coffre. Saisissez une phrase secrète et des lignes NAME=VALUE, puis choisissez Créer le coffre.",
+  "Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request.": "Cliquez de nouveau sur le bouton de confirmation pour publier une demande de suppression NIP-09.",
+  "No KEY=VALUE variables found in .env text": "Aucune variable KEY=VALUE dans le texte .env",
+  "No auth configured on parents (effective: No auth)": "Aucune authentification sur les parents (aucune appliquée)"
 }

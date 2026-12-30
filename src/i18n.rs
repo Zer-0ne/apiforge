@@ -121,7 +121,8 @@ pub fn tn(name: &str) -> &str {
         | "Health check (env vars)"
         | "Default"
         | "Local"
-        | "Untitled request" => td(name),
+        | "Untitled request"
+        | "New request" => td(name),
         _ => name,
     }
 }

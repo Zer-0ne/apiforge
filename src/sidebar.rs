@@ -652,9 +652,15 @@ impl ApiForge {
             .collect();
         if items.is_empty() {
             let (t, h) = if self.store.history.is_empty() {
-                ("No history yet", "Requests you send will appear here")
+                (
+                    crate::i18n::t("No history yet"),
+                    crate::i18n::t("Requests you send will appear here"),
+                )
             } else {
-                ("No matches", "Try a different search term")
+                (
+                    crate::i18n::t("No matches"),
+                    crate::i18n::t("Try a different search term"),
+                )
             };
             ui.add_space(24.0);
             ui.vertical_centered(|ui| {

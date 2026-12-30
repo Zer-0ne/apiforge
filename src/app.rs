@@ -2206,7 +2206,7 @@ impl ApiForge {
             // Environment selector
             let active_label = match &self.store.active_env {
                 Some(n) => truncate_str(n, 22),
-                None => "No environment".to_string(),
+                None => crate::i18n::t("No environment").to_string(),
             };
             egui::ComboBox::from_id_salt("top-env")
                 .selected_text(
@@ -2221,7 +2221,7 @@ impl ApiForge {
                 .width(if compact_bar { 128.0 } else { 178.0 })
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(self.store.active_env.is_none(), "No environment")
+                        .selectable_label(self.store.active_env.is_none(), crate::i18n::t("No environment"))
                         .clicked()
                     {
                         self.store.active_env = None;
@@ -3026,6 +3026,7 @@ impl ApiForge {
 }
 
 fn truncate_str(s: &str, max: usize) -> String {
+    let s = crate::i18n::tn(s);
     if s.chars().count() <= max {
         s.to_string()
     } else if max == 0 {

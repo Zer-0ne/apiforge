@@ -673,5 +673,12 @@
   "\"{}\" and its {} request(s) will be removed. History is kept.": "\"{}\" and its {} request(s) will be removed. History is kept.",
   "\"{}\" and its {} request(s) will be removed.": "\"{}\" and its {} request(s) will be removed.",
   "\"{}\" will be removed from the collection.": "\"{}\" will be removed from the collection.",
-  "\"{}\" and its variables will be removed.": "\"{}\" and its variables will be removed."
+  "\"{}\" and its variables will be removed.": "\"{}\" and its variables will be removed.",
+  "New request": "New request",
+  "No history yet": "No history yet",
+  "Requests you send will appear here": "Requests you send will appear here",
+  "No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault.": "No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault.",
+  "Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request.": "Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request.",
+  "No KEY=VALUE variables found in .env text": "No KEY=VALUE variables found in .env text",
+  "No auth configured on parents (effective: No auth)": "No auth configured on parents (effective: No auth)"
 }

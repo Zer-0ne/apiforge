@@ -1281,7 +1281,7 @@ impl ApiForge {
                             RichText::new(if vault_exists {
                                 "Vault is locked. Enter the passphrase and choose Unlock."
                             } else {
-                                "No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault."
+                                crate::i18n::t("No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault.")
                             })
                             .size(11.5)
                             .color(crate::theme::text_dim()),
@@ -5686,7 +5686,7 @@ impl ApiForge {
                     if !delete_armed {
                         delete_armed = true;
                         nostr_msg =
-                            "Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request."
+                            crate::i18n::t("Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request.")
                                 .into();
                     } else {
                         delete_armed = false;
@@ -6578,7 +6578,7 @@ impl ApiForge {
             ImportKind::EnvFile => {
                 let rows = apiforge::envfile::parse_env(text)?;
                 if rows.is_empty() {
-                    return Err("No KEY=VALUE variables found in .env text".into());
+                    return Err(crate::i18n::t("No KEY=VALUE variables found in .env text").into());
                 }
                 let name = "Imported .env".to_string();
                 let n = rows.len();

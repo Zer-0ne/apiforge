@@ -339,7 +339,7 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
             ui.add_space(8.0);
             let label = match &a {
                 Auth::Inherit | Auth::None => {
-                    "No auth configured on parents (effective: No auth)".to_string()
+                    crate::i18n::t("No auth configured on parents (effective: No auth)").to_string()
                 }
                 other => crate::i18n::tf("Effective inherited auth: {}", &[&(other.type_label())]),
             };
