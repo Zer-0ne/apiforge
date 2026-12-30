@@ -2065,7 +2065,8 @@ impl ApiForge {
                                 &(self
                                     .store
                                     .active_env
-                                    .clone()
+                                    .as_deref()
+                                    .map(|n| crate::i18n::tn(n).to_string())
                                     .unwrap_or_else(|| crate::i18n::t("No environment").into())),
                                 &(count),
                             ],
@@ -2143,7 +2144,7 @@ impl ApiForge {
                 );
             }
             ui.add_space(4.0);
-            let ws_name = self.active_workspace_name();
+            let ws_name = crate::i18n::tn(&self.active_workspace_name()).to_string();
             egui::ComboBox::from_id_salt("top-workspace")
                 .selected_text(
                     RichText::new(format!("◈ {}", truncate_str(&ws_name, 18)))
@@ -2154,7 +2155,7 @@ impl ApiForge {
                 .show_ui(ui, |ui| {
                     let items = self.workspaces.clone();
                     for w in &items {
-                        if ui.selectable_label(w.id == self.active_ws, &w.name).clicked()
+                        if ui.selectable_label(w.id == self.active_ws, crate::i18n::tn(&w.name)).clicked()
                             && w.id != self.active_ws
                         {
                             self.switch_workspace(&w.id);
@@ -2234,7 +2235,7 @@ impl ApiForge {
                         .collect();
                     for n in names {
                         let is_sel = self.store.active_env.as_deref() == Some(n.as_str());
-                        if ui.selectable_label(is_sel, &n).clicked() {
+                        if ui.selectable_label(is_sel, crate::i18n::tn(&n)).clicked() {
                             self.store.active_env = Some(n);
                             self.touch();
                         }

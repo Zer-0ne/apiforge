@@ -580,26 +580,29 @@ impl ApiForge {
         if col.id == node_id {
             let n = col.all_requests().len();
             self.modal = Some(Modal::Confirm {
-                title: "Delete collection?".into(),
-                message: format!(
-                    "\"{}\" and its {n} request(s) will be removed. History is kept.",
-                    col.name
+                title: crate::i18n::t("Delete collection?").into(),
+                message: crate::i18n::tf(
+                    "\"{}\" and its {} request(s) will be removed. History is kept.",
+                    &[&(col.name), &(n)],
                 ),
                 action: ConfirmAction::DeleteCollection(col.id.clone()),
             });
         } else if let Some(f) = col.find_folder(node_id) {
             let n = count_reqs(&f.items);
             self.modal = Some(Modal::Confirm {
-                title: "Delete folder?".into(),
-                message: format!("\"{}\" and its {n} request(s) will be removed.", f.name),
+                title: crate::i18n::t("Delete folder?").into(),
+                message: crate::i18n::tf(
+                    "\"{}\" and its {} request(s) will be removed.",
+                    &[&(f.name), &(n)],
+                ),
                 action: ConfirmAction::DeleteFolder(col.id.clone(), f.id.clone()),
             });
         } else if let Some(r) = col.find_request(node_id) {
             self.modal = Some(Modal::Confirm {
-                title: "Delete request?".into(),
-                message: format!(
+                title: crate::i18n::t("Delete request?").into(),
+                message: crate::i18n::tf(
                     "\"{}\" will be removed from the collection.",
-                    r.spec.display_name()
+                    &[&(crate::i18n::tn(&r.spec.display_name()))],
                 ),
                 action: ConfirmAction::DeleteRequest(col.id.clone(), r.id.clone()),
             });
@@ -622,8 +625,9 @@ impl ApiForge {
         });
         if clear {
             self.modal = Some(Modal::Confirm {
-                title: "Clear history?".into(),
-                message: "All recorded requests will be removed from history.".into(),
+                title: crate::i18n::t("Clear history?").into(),
+                message: crate::i18n::t("All recorded requests will be removed from history.")
+                    .into(),
                 action: ConfirmAction::ClearHistory,
             });
         }
@@ -898,8 +902,8 @@ impl ApiForge {
         }
         if let Some((id, name)) = delete {
             self.modal = Some(Modal::Confirm {
-                title: "Delete environment?".into(),
-                message: format!("\"{name}\" and its variables will be removed."),
+                title: crate::i18n::t("Delete environment?").into(),
+                message: crate::i18n::tf("\"{}\" and its variables will be removed.", &[&(name)]),
                 action: ConfirmAction::DeleteEnvironment(id),
             });
         }
@@ -915,9 +919,12 @@ impl ApiForge {
                 ui.horizontal(|ui| {
                     section_label(ui, crate::i18n::t("ENVIRONMENT VARIABLES"));
                     ui.label(
-                        RichText::new(format!("· {}", self.store.environments[idx].name))
-                            .font(FontId::new(10.5, semibold_family()))
-                            .color(crate::theme::accent()),
+                        RichText::new(format!(
+                            "· {}",
+                            crate::i18n::tn(&self.store.environments[idx].name)
+                        ))
+                        .font(FontId::new(10.5, semibold_family()))
+                        .color(crate::theme::accent()),
                     );
                 });
                 ui.add_space(4.0);
@@ -925,7 +932,13 @@ impl ApiForge {
                 if vars.is_empty() {
                     vars.push(Kv::blank());
                 }
-                if kv_editor(ui, &mut vars, "name", "value", true) {
+                if kv_editor(
+                    ui,
+                    &mut vars,
+                    crate::i18n::t("name"),
+                    crate::i18n::t("value"),
+                    true,
+                ) {
                     self.store.environments[idx].vars = vars;
                     self.touch();
                 }
@@ -967,7 +980,7 @@ impl ApiForge {
                 .as_ref()
                 .and_then(|id| self.store.collections.iter().position(|c| &c.id == id))
                 .unwrap_or(0);
-            let labels: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+            let labels: Vec<&str> = names.iter().map(|s| crate::i18n::tn(s)).collect();
             let w = (ui.available_width() - 8.0).max(120.0);
             if select_index(ui, &labels, &mut idx, w) {
                 self.vars_collection = self.store.collections.get(idx).map(|c| c.id.clone());
@@ -978,7 +991,13 @@ impl ApiForge {
                     if col.variables.is_empty() {
                         col.variables.push(Kv::blank());
                     }
-                    if kv_editor(ui, &mut col.variables, "name", "value", true) {
+                    if kv_editor(
+                        ui,
+                        &mut col.variables,
+                        crate::i18n::t("name"),
+                        crate::i18n::t("value"),
+                        true,
+                    ) {
                         self.touch();
                     }
                 }
@@ -993,7 +1012,13 @@ impl ApiForge {
         if self.store.globals.is_empty() {
             self.store.globals.push(Kv::blank());
         }
-        if kv_editor(ui, &mut self.store.globals, "name", "value", true) {
+        if kv_editor(
+            ui,
+            &mut self.store.globals,
+            crate::i18n::t("name"),
+            crate::i18n::t("value"),
+            true,
+        ) {
             self.touch();
         }
         ui.add_space(6.0);
@@ -1239,6 +1264,7 @@ fn paint_method_badge(ui: &Ui, rect: egui::Rect, method: Method) {
 }
 
 fn truncate_chars(s: &str, max: usize) -> String {
+    let s = crate::i18n::tn(s);
     if s.chars().count() <= max {
         s.to_string()
     } else if max == 0 {

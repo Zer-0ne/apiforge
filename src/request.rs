@@ -119,7 +119,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "Collection".into());
             ui.label(
-                RichText::new(col_name)
+                RichText::new(crate::i18n::tn(&col_name))
                     .size(11.5)
                     .color(crate::theme::text_faint()),
             );
@@ -129,13 +129,13 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                     .color(crate::theme::text_faint()),
             );
             ui.label(
-                RichText::new(tab.title.clone())
+                RichText::new(crate::i18n::tn(&tab.title))
                     .size(11.5)
                     .color(crate::theme::text_dim()),
             );
             ui.add_space(2.0);
             if tab.dirty() {
-                chip(ui, "UNSAVED", crate::theme::warn());
+                chip(ui, crate::i18n::t("UNSAVED"), crate::theme::warn());
             }
         } else {
             chip(ui, "DRAFT", crate::theme::text_dim());
@@ -303,7 +303,13 @@ fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
         ui.add_space(12.0);
         section_label(ui, crate::i18n::t("PATH VARIABLES"));
         ui.add_space(4.0);
-        kv_editor(ui, &mut spec.path_vars, "name", "value", false);
+        kv_editor(
+            ui,
+            &mut spec.path_vars,
+            crate::i18n::t("name"),
+            crate::i18n::t("value"),
+            false,
+        );
     }
     let _ = url_before;
 

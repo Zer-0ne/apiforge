@@ -102,6 +102,44 @@ pub fn tf(key: &'static str, args: &[&dyn std::fmt::Display]) -> String {
     out
 }
 
+/// Translate a string only known at run time; unknown text is returned as is.
+pub fn td(text: &str) -> &str {
+    tables()[current() as usize]
+        .get(text)
+        .map_or(text, String::as_str)
+}
+
+/// Names of the sample data created on first launch. They are translated for
+/// display only; anything the user named is shown unchanged.
+pub fn tn(name: &str) -> &str {
+    match name {
+        "Getting started"
+        | "Examples"
+        | "Get a post"
+        | "Create a post"
+        | "GraphQL example"
+        | "Health check (env vars)"
+        | "Default"
+        | "Local"
+        | "Untitled request" => td(name),
+        _ => name,
+    }
+}
+
+/// Translate the fixed parts of a search result subtitle.
+pub fn subtitle(text: &str) -> String {
+    if let Some(head) = text.strip_suffix(" · recent") {
+        return format!("{head} · {}", t("recent"));
+    }
+    if let Some(head) = text.strip_suffix(" request(s)") {
+        return match head.strip_prefix("collection · ") {
+            Some(n) => format!("{} · {}", t("collection"), tf("{} request(s)", &[&n])),
+            None => tf("{} request(s)", &[&head]),
+        };
+    }
+    text.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

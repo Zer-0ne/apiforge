@@ -476,7 +476,7 @@ impl ApiForge {
                         if m.variables.is_empty() {
                             m.variables.push(Kv::blank());
                         }
-                        kv_editor(ui, &mut m.variables, "name", "value", true);
+                        kv_editor(ui, &mut m.variables, crate::i18n::t("name"), crate::i18n::t("value"), true);
                         ui.add_space(12.0);
                         row_label(ui, crate::i18n::t("PRE-REQUEST SCRIPT (runs before every request in this scope)"));
                         ui.add_space(4.0);
@@ -1540,7 +1540,9 @@ impl ApiForge {
                     let r = text_input(
                         ui,
                         &mut query,
-                        "Search requests, folders, collections, environments, history…",
+                        crate::i18n::t(
+                            "Search requests, folders, collections, environments, history…",
+                        ),
                         false,
                         Some(ui.available_width()),
                     );
@@ -1567,7 +1569,11 @@ impl ApiForge {
                         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
                         for (i, h) in hits.iter().enumerate() {
                             let is_sel = i == selected.min(hits.len().saturating_sub(1));
-                            let head = format!("[{}]  {}", h.kind.badge(), h.title);
+                            let head = format!(
+                                "[{}]  {}",
+                                crate::i18n::td(h.kind.badge()),
+                                crate::i18n::tn(&h.title)
+                            );
                             let resp = ui.add(
                                 egui::Button::new(RichText::new(head).size(12.5).color(
                                     if is_sel {
@@ -1585,7 +1591,7 @@ impl ApiForge {
                                 .min_size(egui::vec2(ui.available_width(), 24.0)),
                             );
                             ui.label(
-                                RichText::new(h.subtitle.as_str())
+                                RichText::new(crate::i18n::subtitle(&h.subtitle))
                                     .size(10.5)
                                     .color(crate::theme::text_faint()),
                             );
@@ -2659,25 +2665,25 @@ impl ApiForge {
                     row_label(
                         ui,
                         match kind {
-                            ImportKind::Postman => "POSTMAN COLLECTION JSON",
-                            ImportKind::Curl => "cURL COMMAND",
-                            ImportKind::OpenApi => "OPENAPI 3 / SWAGGER 2 DOCUMENT",
-                            ImportKind::Environment => "POSTMAN ENVIRONMENT JSON",
-                            ImportKind::Har => "HAR 1.2 FILE JSON",
-                            ImportKind::Insomnia => "INSOMNIA EXPORT (JSON / YAML)",
-                            ImportKind::HttpFile => ".HTTP / .REST DOCUMENT",
-                            ImportKind::Bru => "BRUNO .BRU REQUEST",
-                            ImportKind::EnvFile => ".ENV FILE",
+                            ImportKind::Postman => crate::i18n::t("POSTMAN COLLECTION JSON"),
+                            ImportKind::Curl => crate::i18n::t("cURL COMMAND"),
+                            ImportKind::OpenApi => crate::i18n::t("OPENAPI 3 / SWAGGER 2 DOCUMENT"),
+                            ImportKind::Environment => crate::i18n::t("POSTMAN ENVIRONMENT JSON"),
+                            ImportKind::Har => crate::i18n::t("HAR 1.2 FILE JSON"),
+                            ImportKind::Insomnia => crate::i18n::t("INSOMNIA EXPORT (JSON / YAML)"),
+                            ImportKind::HttpFile => crate::i18n::t(".HTTP / .REST DOCUMENT"),
+                            ImportKind::Bru => crate::i18n::t("BRUNO .BRU REQUEST"),
+                            ImportKind::EnvFile => crate::i18n::t(".ENV FILE"),
                         },
                     );
                     ui.add_space(4.0);
                     let hint = match kind {
-                            ImportKind::Postman => "Paste a Postman Collection export (v2.1, or legacy v1 JSON).",
+                            ImportKind::Postman => crate::i18n::t("Paste a Postman Collection export (v2.1, or legacy v1 JSON)."),
                             ImportKind::Curl => "curl 'https://api.test/users' -H 'Authorization: Bearer ...' -d '{\"name\":\"x\"}'",
-                            ImportKind::OpenApi => "Paste OpenAPI 3 or Swagger 2 JSON/YAML: info, servers/host, paths, components/definitions. Each operation becomes a request under {{base_url}}.",
-                            ImportKind::Environment => "Paste a Postman environment export (values: [{key,value,enabled}]).",
-                            ImportKind::Insomnia => "Paste an Insomnia export (Preferences → Data → Export: JSON v3/v4 or YAML v5). Folders, requests, headers, params, bodies, auth and sub-environments are imported.",
-                            ImportKind::Har => "Paste the contents of a .har file (devtools → Network → Save all as HAR): log.entries[].request.",
+                            ImportKind::OpenApi => crate::i18n::t("Paste OpenAPI 3 or Swagger 2 JSON/YAML: info, servers/host, paths, components/definitions. Each operation becomes a request under {{base_url}}."),
+                            ImportKind::Environment => crate::i18n::t("Paste a Postman environment export (values: [{key,value,enabled}])."),
+                            ImportKind::Insomnia => crate::i18n::t("Paste an Insomnia export (Preferences → Data → Export: JSON v3/v4 or YAML v5). Folders, requests, headers, params, bodies, auth and sub-environments are imported."),
+                            ImportKind::Har => crate::i18n::t("Paste the contents of a .har file (devtools → Network → Save all as HAR): log.entries[].request."),
                             ImportKind::HttpFile => "### Request name\nPOST https://api.test/users\nContent-Type: application/json\n\n{\"name\":\"Ada\"}",
                             ImportKind::Bru => "meta {\n  name: Create charge\n}\n\npost {\n  url: https://api.test/charges\n  body: json\n}\n\nbody:json {\n  {\"amount\": 500}\n}",
                             ImportKind::EnvFile => "BASE_URL=https://api.test\nAPI_KEY=sk_live_123\n# comments and quotes are supported",
