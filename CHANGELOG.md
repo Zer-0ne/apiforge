@@ -3,6 +3,11 @@
 All notable changes to ApiForge are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added (i18n)
+- Interface translations (English / Français / Deutsch) for the main window, sidebar, request and response panes (`src/i18n.rs`, `locales/*.json`, English source text as the lookup key with fallback). Language switcher in `Settings → General`; the choice is stored in the data directory and restored on start. Contributed in #29.
+
 ## [0.1.0] — 2026-12-28 (initial open-source release)
 
 ### Added (settings, workspace, responsive pass)
