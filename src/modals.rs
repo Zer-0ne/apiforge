@@ -168,16 +168,16 @@ impl ApiForge {
                     let can_save = !name.trim().is_empty()
                         && (collection_id.is_some() || !new_collection.trim().is_empty());
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Save", can_save).clicked() {
+                        if brand_button(ui, crate::i18n::t("Save"), can_save).clicked() {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Saved requests can store response examples and inherit collection auth/scripts.")
+                        RichText::new(crate::i18n::t("Saved requests can store response examples and inherit collection auth/scripts."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -207,10 +207,12 @@ impl ApiForge {
                     }
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Create"), !name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -223,7 +225,7 @@ impl ApiForge {
                     self.store.collections.push(col);
                     self.vars_collection = Some(cid);
                     self.touch();
-                    self.toast("Collection created", ToastKind::Ok);
+                    self.toast(crate::i18n::t("Collection created"), ToastKind::Ok);
                 } else if !closed && !cancel {
                     self.modal = Some(Modal::NewCollection { name });
                 }
@@ -255,10 +257,12 @@ impl ApiForge {
                     }
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Create"), !name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -278,7 +282,7 @@ impl ApiForge {
                         }
                     }
                     self.touch();
-                    self.toast("Folder created", ToastKind::Ok);
+                    self.toast(crate::i18n::t("Folder created"), ToastKind::Ok);
                 } else if !closed && !cancel {
                     self.modal = Some(Modal::NewFolder {
                         collection_id,
@@ -299,10 +303,12 @@ impl ApiForge {
                     }
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Create"), !name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -315,7 +321,10 @@ impl ApiForge {
                     self.store.environments.push(env);
                     self.store.active_env = Some(ename);
                     self.touch();
-                    self.toast("Environment created and selected", ToastKind::Ok);
+                    self.toast(
+                        crate::i18n::t("Environment created and selected"),
+                        ToastKind::Ok,
+                    );
                 } else if !closed && !cancel {
                     self.modal = Some(Modal::NewEnvironment { name });
                 }
@@ -339,10 +348,12 @@ impl ApiForge {
                     }
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Rename", !name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Rename"), !name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -384,10 +395,12 @@ impl ApiForge {
                     }
                     ui.add_space(14.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Rename", !name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Rename"), !name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -442,7 +455,7 @@ impl ApiForge {
                         ui.add_space(3.0);
                         code_editor(ui, &mut m.description, "What is this about? Markdown supported (used in docs).", 3);
                         ui.add_space(10.0);
-                        ui.label(RichText::new("AUTH (inherited by requests/folders that use 'Inherit')").font(FontId::new(10.5, semibold_family())).color(crate::theme::text_faint()));
+                        ui.label(RichText::new(crate::i18n::t("AUTH (inherited by requests/folders that use 'Inherit')")).font(FontId::new(10.5, semibold_family())).color(crate::theme::text_faint()));
                         ui.add_space(4.0);
                         auth_editor(ui, &mut m.auth, is_folder, &bag, &settings);
                         ui.add_space(12.0);
@@ -463,10 +476,12 @@ impl ApiForge {
                     });
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Save", !m.name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Save"), !m.name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -497,7 +512,7 @@ impl ApiForge {
                         }
                     }
                     self.touch();
-                    self.toast("Saved", ToastKind::Ok);
+                    self.toast(crate::i18n::t("Saved"), ToastKind::Ok);
                 } else if !closed && !cancel {
                     self.modal = Some(Modal::EditNode(m));
                 }
@@ -541,7 +556,7 @@ impl ApiForge {
                         if ui.add_enabled(true, btn).clicked() {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -576,7 +591,7 @@ impl ApiForge {
                     ];
                     ui.label(
                         RichText::new(
-                            "Stored locally in ~/.apiforge/store.json (or APIFORGE_HOME). Changes apply immediately.",
+                            crate::i18n::t("Stored locally in ~/.apiforge/store.json (or APIFORGE_HOME). Changes apply immediately."),
                         )
                         .size(11.0)
                         .color(crate::theme::text_faint()),
@@ -648,22 +663,22 @@ impl ApiForge {
                                             .num_columns(2)
                                             .spacing([16.0, 10.0])
                                             .show(ui, |ui| {
-                                                ui.label(RichText::new("Timeout (seconds)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Timeout (seconds)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.timeout_secs).range(1..=600).speed(1.0))
                                                     .changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("History limit").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("History limit")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.history_limit).range(0..=2000).speed(1.0))
                                                     .changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Max displayed body bytes (0 = unlimited)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Max displayed body bytes (0 = unlimited)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.max_display_bytes).range(0..=200_000_000).speed(10_000.0))
                                                     .changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Stream response body to disk above (bytes, 0 = never)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Stream response body to disk above (bytes, 0 = never)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.stream_threshold_bytes).range(0..=10_000_000_000u64).speed(1024.0))
                                                     .on_hover_text(format!(
@@ -672,12 +687,12 @@ impl ApiForge {
                                                     ))
                                                     .changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Retry transient errors (count)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Retry transient errors (count)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.retry_count).range(0..=10).speed(0.2))
                                                     .changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Retry delay (ms)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Retry delay (ms)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.retry_delay_ms).range(0..=60_000).speed(10.0))
                                                     .changed();
@@ -692,15 +707,15 @@ impl ApiForge {
                                                     }
                                                 });
                                                 ui.end_row();
-                                                ui.label(RichText::new("Follow redirects").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Follow redirects")).color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.follow_redirects).changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Keep history (days, 0 = by count only)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Keep history (days, 0 = by count only)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.keep_history_days).range(0..=3650).speed(1.0))
                                                     .changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Show resolved URL tooltip").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Show resolved URL tooltip")).color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.show_url_tooltip).changed();
                                                 ui.end_row();
                                             });
@@ -721,16 +736,16 @@ impl ApiForge {
                                             );
                                         });
                                         ui.horizontal(|ui| {
-                                            if secondary_button(ui, "Clear downloads", true).clicked() {
+                                            if secondary_button(ui, crate::i18n::t("Clear downloads"), true).clicked() {
                                                 match self.store.clear_downloads() {
                                                     Ok(n) => self.toast(format!("Removed {n} saved response file(s)"), ToastKind::Info),
                                                     Err(e) => self.toast(format!("Could not clear downloads: {e}"), ToastKind::Err),
                                                 }
                                             }
-                                            if secondary_button(ui, "Clear history", !self.store.history.is_empty()).clicked() {
+                                            if secondary_button(ui, crate::i18n::t("Clear history"), !self.store.history.is_empty()).clicked() {
                                                 self.store.history.clear();
                                                 self.touch();
-                                                self.toast("History cleared", ToastKind::Info);
+                                                self.toast(crate::i18n::t("History cleared"), ToastKind::Info);
                                             }
                                         });
                                     }
@@ -752,7 +767,7 @@ impl ApiForge {
                                                 }
                                             });
                                         ui.label(
-                                            RichText::new("ember: dark orange, midnight: navy, forest: green, rose: pink, light: light surface")
+                                            RichText::new(crate::i18n::t("ember: dark orange, midnight: navy, forest: green, rose: pink, light: light surface"))
                                                 .size(10.5)
                                                 .color(crate::theme::text_faint()),
                                         );
@@ -763,23 +778,23 @@ impl ApiForge {
                                             .num_columns(2)
                                             .spacing([16.0, 10.0])
                                             .show(ui, |ui| {
-                                                ui.label(RichText::new("Accent colour (#RRGGBB)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Accent colour (#RRGGBB)")).color(crate::theme::text_dim()));
                                                 changed |= text_input(ui, &mut s.theme.accent, "default", false, Some(200.0)).changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Background colour (#RRGGBB)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Background colour (#RRGGBB)")).color(crate::theme::text_dim()));
                                                 changed |= text_input(ui, &mut s.theme.background, "default", false, Some(200.0)).changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Font scale (0.75 to 1.6)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Font scale (0.75 to 1.6)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.theme.font_scale).range(0.75..=1.6).speed(0.02))
                                                     .changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Compact density").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Compact density")).color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.theme.compact).changed();
                                                 ui.end_row();
                                             });
                                         ui.add_space(10.0);
-                                        if secondary_button(ui, "Reset appearance", true).clicked() {
+                                        if secondary_button(ui, crate::i18n::t("Reset appearance"), true).clicked() {
                                             s.theme = ThemeSettings::default();
                                             changed = true;
                                         }
@@ -815,7 +830,7 @@ impl ApiForge {
                                                             );
                                                         } else {
                                                             ui.label(
-                                                                RichText::new("invalid shortcut")
+                                                                RichText::new(crate::i18n::t("invalid shortcut"))
                                                                     .size(10.5)
                                                                     .color(crate::theme::err()),
                                                             );
@@ -825,7 +840,7 @@ impl ApiForge {
                                                 }
                                             });
                                         ui.add_space(10.0);
-                                        if secondary_button(ui, "Reset shortcuts", true).clicked() {
+                                        if secondary_button(ui, crate::i18n::t("Reset shortcuts"), true).clicked() {
                                             s.shortcuts = ShortcutSettings::default();
                                             changed = true;
                                         }
@@ -843,7 +858,7 @@ impl ApiForge {
                                         );
                                         ui.label(
                                             RichText::new(
-                                                "Each .js file starts with comment headers: @name, @stage (request or response), @description.",
+                                                crate::i18n::t("Each .js file starts with comment headers: @name, @stage (request or response), @description."),
                                             )
                                             .size(11.0)
                                             .color(crate::theme::text_faint()),
@@ -852,7 +867,7 @@ impl ApiForge {
                                         let plugin_list = apiforge::plugins::list_plugins();
                                         if plugin_list.is_empty() {
                                             ui.label(
-                                                RichText::new("No plugins found in this folder.")
+                                                RichText::new(crate::i18n::t("No plugins found in this folder."))
                                                     .size(12.0)
                                                     .color(crate::theme::text_dim()),
                                             );
@@ -913,20 +928,20 @@ impl ApiForge {
                                         ui.add_space(4.0);
                                         ui.label(
                                             RichText::new(
-                                                "Rust + egui + shadcn-egui. No account, no telemetry, data stays on this machine.",
+                                                crate::i18n::t("Rust + egui + shadcn-egui. No account, no telemetry, data stays on this machine."),
                                             )
                                             .size(11.5)
                                             .color(crate::theme::text_faint()),
                                         );
                                         ui.add_space(10.0);
-                                        if secondary_button(ui, "Open project page", true).clicked()
+                                        if secondary_button(ui, crate::i18n::t("Open project page"), true).clicked()
                                         {
                                             ui.ctx().open_url(egui::OpenUrl::new_tab(
                                                 "https://github.com/Zer-0ne/apiforge",
                                             ));
                                         }
                                         ui.add_space(4.0);
-                                        if secondary_button(ui, "Check releases", true).clicked() {
+                                        if secondary_button(ui, crate::i18n::t("Check releases"), true).clicked() {
                                             ui.ctx().open_url(egui::OpenUrl::new_tab(
                                                 "https://github.com/Zer-0ne/apiforge/releases",
                                             ));
@@ -948,7 +963,7 @@ impl ApiForge {
                                             .num_columns(2)
                                             .spacing([16.0, 10.0])
                                             .show(ui, |ui| {
-                                                ui.label(RichText::new("Vault auto-lock (seconds, 0 = never)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Vault auto-lock (seconds, 0 = never)")).color(crate::theme::text_dim()));
                                                 changed |= ui
                                                     .add_sized(Vec2::new(num_w, 26.0), egui::DragValue::new(&mut s.vault_auto_lock_secs).range(0..=86400).speed(5.0))
                                                     .changed();
@@ -961,38 +976,38 @@ impl ApiForge {
                                             .num_columns(2)
                                             .spacing([16.0, 9.0])
                                             .show(ui, |ui| {
-                                                ui.label(RichText::new("HTTP/3 (QUIC) for https:// requests").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("HTTP/3 (QUIC) for https:// requests")).color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.http3).changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Force HTTP/2 (prior knowledge)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Force HTTP/2 (prior knowledge)")).color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.http2_prior_knowledge).changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Allow insecure TLS (self-signed certs)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Allow insecure TLS (self-signed certs)")).color(crate::theme::text_dim()));
                                                 changed |= checkbox(ui, &mut s.insecure_tls).changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("HTTP proxy (e.g. http://127.0.0.1:8080)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("HTTP proxy (e.g. http://127.0.0.1:8080)")).color(crate::theme::text_dim()));
                                                 changed |= text_input(ui, &mut s.proxy, "no proxy", false, Some(field_w)).changed();
                                                 ui.end_row();
-                                                ui.label(RichText::new("Client certificate PEM (mTLS)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Client certificate PEM (mTLS)")).color(crate::theme::text_dim()));
                                                 ui.horizontal(|ui| {
                                                     changed |= text_input(ui, &mut s.client_cert_path, "path/to/client.crt", false, Some(cert_w)).changed();
-                                                    if secondary_button(ui, "Browse…", true).clicked() {
+                                                    if secondary_button(ui, crate::i18n::t("Browse…"), true).clicked() {
                                                         browse = Some(CertField::ClientCert);
                                                     }
                                                 });
                                                 ui.end_row();
-                                                ui.label(RichText::new("Client key PEM (mTLS)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Client key PEM (mTLS)")).color(crate::theme::text_dim()));
                                                 ui.horizontal(|ui| {
                                                     changed |= text_input(ui, &mut s.client_key_path, "path/to/client.key", false, Some(cert_w)).changed();
-                                                    if secondary_button(ui, "Browse…", true).clicked() {
+                                                    if secondary_button(ui, crate::i18n::t("Browse…"), true).clicked() {
                                                         browse = Some(CertField::ClientKey);
                                                     }
                                                 });
                                                 ui.end_row();
-                                                ui.label(RichText::new("Custom CA bundle PEM (extra trusted roots)").color(crate::theme::text_dim()));
+                                                ui.label(RichText::new(crate::i18n::t("Custom CA bundle PEM (extra trusted roots)")).color(crate::theme::text_dim()));
                                                 ui.horizontal(|ui| {
                                                     changed |= text_input(ui, &mut s.ca_cert_path, "path/to/ca-bundle.pem", false, Some(cert_w)).changed();
-                                                    if secondary_button(ui, "Browse…", true).clicked() {
+                                                    if secondary_button(ui, crate::i18n::t("Browse…"), true).clicked() {
                                                         browse = Some(CertField::CaCert);
                                                     }
                                                 });
@@ -1007,18 +1022,21 @@ impl ApiForge {
                     ui.separator();
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Done", true).clicked() || cancel {
+                        if brand_button(ui, crate::i18n::t("Done"), true).clicked() || cancel {
                             changed = true;
                             cancel = true;
                         }
-                        if secondary_button(ui, "Reset to defaults", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Reset to defaults"), true).clicked()
+                        {
                             s = Settings::default();
                             changed = true;
                         }
                         ui.label(
-                            RichText::new("Changes save automatically and apply live.")
-                                .size(10.5)
-                                .color(crate::theme::text_faint()),
+                            RichText::new(crate::i18n::t(
+                                "Changes save automatically and apply live.",
+                            ))
+                            .size(10.5)
+                            .color(crate::theme::text_faint()),
                         );
                     });
                     ui.data_mut(|d| d.insert_temp(tab_id, tab));
@@ -1067,18 +1085,18 @@ impl ApiForge {
                         row_label(ui, "DIR");
                         let w = (ui.available_width() - 240.0).max(160.0);
                         text_input(ui, &mut dir, "/path/to/certs", false, Some(w));
-                        if secondary_button(ui, "Go", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Go"), true).clicked() {
                             browse_dir = Some(dir.clone());
                         }
-                        if secondary_button(ui, "Up", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Up"), true).clicked() {
                             let p = apiforge::files::parent_dir(std::path::Path::new(&dir));
                             browse_dir = Some(p.to_string_lossy().into_owned());
                         }
-                        if secondary_button(ui, "Home", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Home"), true).clicked() {
                             let p = apiforge::files::initial_dir("");
                             browse_dir = Some(p.to_string_lossy().into_owned());
                         }
-                        if ghost_button(ui, "Close", true).clicked() {
+                        if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                             close = true;
                         }
                     });
@@ -1097,7 +1115,7 @@ impl ApiForge {
                             show_hidden = sh;
                         }
                         ui.label(
-                            RichText::new("Show hidden")
+                            RichText::new(crate::i18n::t("Show hidden"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
@@ -1116,7 +1134,7 @@ impl ApiForge {
                                 .show(ui, |ui| {
                                     if entries.is_empty() {
                                         ui.label(
-                                            RichText::new("(empty directory)")
+                                            RichText::new(crate::i18n::t("(empty directory)"))
                                                 .size(11.5)
                                                 .color(crate::theme::text_faint()),
                                         );
@@ -1209,9 +1227,11 @@ impl ApiForge {
                             },
                         );
                         ui.label(
-                            RichText::new("Baseline saved. Diffs are computed on each send.")
-                                .size(11.0)
-                                .color(crate::theme::text_faint()),
+                            RichText::new(crate::i18n::t(
+                                "Baseline saved. Diffs are computed on each send.",
+                            ))
+                            .size(11.0)
+                            .color(crate::theme::text_faint()),
                         );
                     });
                     ui.add_space(6.0);
@@ -1245,7 +1265,7 @@ impl ApiForge {
                 let (_, closed) = modal_window(ctx, "Secret vault", 620.0, |ui| {
                     ui.label(
                         RichText::new(
-                            "Secrets are stored in a local encrypted file at <data dir>/vault.json. Reference them as {{vault:NAME}} in URLs, headers or bodies. Unlocked values live in memory only and are never written to store.json, history, exports or workspace bundles.",
+                            crate::i18n::t("Secrets are stored in a local encrypted file at <data dir>/vault.json. Reference them as {{vault:NAME}} in URLs, headers or bodies. Unlocked values live in memory only and are never written to store.json, history, exports or workspace bundles."),
                         )
                         .size(11.0)
                         .color(crate::theme::text_faint()),
@@ -1270,7 +1290,7 @@ impl ApiForge {
                     } else {
                         ui.label(
                             RichText::new(
-                                "Vault unlocked. Edit NAME=VALUE lines and choose Save vault to re-encrypt with the passphrase above.",
+                                crate::i18n::t("Vault unlocked. Edit NAME=VALUE lines and choose Save vault to re-encrypt with the passphrase above."),
                             )
                             .size(11.5)
                             .color(crate::theme::ok()),
@@ -1288,12 +1308,18 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         if !unlocked {
                             if vault_exists {
-                                if brand_button(ui, "Unlock", !passphrase.is_empty()).clicked() {
+                                if brand_button(
+                                    ui,
+                                    crate::i18n::t("Unlock"),
+                                    !passphrase.is_empty(),
+                                )
+                                .clicked()
+                                {
                                     do_unlock = true;
                                 }
                             } else if brand_button(
                                 ui,
-                                "Create vault",
+                                crate::i18n::t("Create vault"),
                                 !passphrase.is_empty() && !text.trim().is_empty(),
                             )
                             .clicked()
@@ -1301,14 +1327,20 @@ impl ApiForge {
                                 do_create = true;
                             }
                         } else {
-                            if brand_button(ui, "Save vault", !passphrase.is_empty()).clicked() {
+                            if brand_button(
+                                ui,
+                                crate::i18n::t("Save vault"),
+                                !passphrase.is_empty(),
+                            )
+                            .clicked()
+                            {
                                 do_save = true;
                             }
-                            if secondary_button(ui, "Lock", true).clicked() {
+                            if secondary_button(ui, crate::i18n::t("Lock"), true).clicked() {
                                 do_lock = true;
                             }
                         }
-                        if secondary_button(ui, "Close", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Close"), true).clicked() {
                             close = true;
                         }
                     });
@@ -1323,7 +1355,7 @@ impl ApiForge {
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new(
-                            "CLI/CI: set APIFORGE_VAULT_PASSPHRASE to unlock automatically for `apiforge run`.",
+                            crate::i18n::t("CLI/CI: set APIFORGE_VAULT_PASSPHRASE to unlock automatically for `apiforge run`."),
                         )
                         .size(10.5)
                         .color(crate::theme::text_faint()),
@@ -1441,7 +1473,7 @@ impl ApiForge {
                     ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                         if actions.is_empty() {
                             ui.label(
-                                RichText::new("No matching commands")
+                                RichText::new(crate::i18n::t("No matching commands"))
                                     .size(12.0)
                                     .color(crate::theme::text_dim()),
                             );
@@ -1516,15 +1548,17 @@ impl ApiForge {
                     }
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Shortcut: Ctrl+Shift+F · ↑↓ navigate · Enter open")
-                            .size(10.5)
-                            .color(crate::theme::text_faint()),
+                        RichText::new(crate::i18n::t(
+                            "Shortcut: Ctrl+Shift+F · ↑↓ navigate · Enter open",
+                        ))
+                        .size(10.5)
+                        .color(crate::theme::text_faint()),
                     );
                     ui.add_space(6.0);
                     ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
                         if hits.is_empty() {
                             ui.label(
-                                RichText::new("Nothing matches this search")
+                                RichText::new(crate::i18n::t("Nothing matches this search"))
                                     .size(12.0)
                                     .color(crate::theme::text_dim()),
                             );
@@ -1581,7 +1615,7 @@ impl ApiForge {
                 let (_, closed) = modal_window(ctx, "Request flows", 720.0, |ui| {
                     ui.label(
                         RichText::new(
-                            "Chain requests with variables, conditions and retries. Each step can extract JSONPath or header values for later steps as {{var}}. Fields: method, url, headers, body, extract, run_if, expect_status, retries, retry_delay_ms, stop_on_failure.",
+                            crate::i18n::t("Chain requests with variables, conditions and retries. Each step can extract JSONPath or header values for later steps as {{var}}. Fields: method, url, headers, body, extract, run_if, expect_status, retries, retry_delay_ms, stop_on_failure."),
                         )
                         .size(11.0)
                         .color(crate::theme::text_faint()),
@@ -1598,15 +1632,25 @@ impl ApiForge {
                     );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Run flow", !flow_json.trim().is_empty()).clicked() {
+                        if brand_button(
+                            ui,
+                            crate::i18n::t("Run flow"),
+                            !flow_json.trim().is_empty(),
+                        )
+                        .clicked()
+                        {
                             do_run = true;
                         }
-                        if secondary_button(ui, "Save to workspace", !flow_json.trim().is_empty())
-                            .clicked()
+                        if secondary_button(
+                            ui,
+                            crate::i18n::t("Save to workspace"),
+                            !flow_json.trim().is_empty(),
+                        )
+                        .clicked()
                         {
                             do_save = true;
                         }
-                        if secondary_button(ui, "Close", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Close"), true).clicked() {
                             close = true;
                         }
                     });
@@ -1732,7 +1776,7 @@ impl ApiForge {
                 let (_, closed) = modal_window(ctx, "Load test", 580.0, |ui| {
                     ui.label(
                         RichText::new(
-                            "Virtual users send every request in the selected collection until the duration ends. You can stop a running test. Results show throughput, latency percentiles, a latency histogram and errors.",
+                            crate::i18n::t("Virtual users send every request in the selected collection until the duration ends. You can stop a running test. Results show throughput, latency percentiles, a latency histogram and errors."),
                         )
                         .size(11.0)
                         .color(crate::theme::text_faint()),
@@ -1742,7 +1786,10 @@ impl ApiForge {
                         .num_columns(2)
                         .spacing([14.0, 8.0])
                         .show(ui, |ui| {
-                            ui.label(RichText::new("Collection").color(crate::theme::text_dim()));
+                            ui.label(
+                                RichText::new(crate::i18n::t("Collection"))
+                                    .color(crate::theme::text_dim()),
+                            );
                             let sel_text = collection_id
                                 .as_ref()
                                 .and_then(|id| {
@@ -1769,7 +1816,8 @@ impl ApiForge {
                                 });
                             ui.end_row();
                             ui.label(
-                                RichText::new("Virtual users").color(crate::theme::text_dim()),
+                                RichText::new(crate::i18n::t("Virtual users"))
+                                    .color(crate::theme::text_dim()),
                             );
                             ui.add_enabled_ui(!running_snapshot, |ui| {
                                 ui.add_sized(
@@ -1779,7 +1827,8 @@ impl ApiForge {
                             });
                             ui.end_row();
                             ui.label(
-                                RichText::new("Duration (seconds)").color(crate::theme::text_dim()),
+                                RichText::new(crate::i18n::t("Duration (seconds)"))
+                                    .color(crate::theme::text_dim()),
                             );
                             ui.add_enabled_ui(!running_snapshot, |ui| {
                                 ui.add_sized(
@@ -1791,7 +1840,7 @@ impl ApiForge {
                             });
                             ui.end_row();
                             ui.label(
-                                RichText::new("Rate cap (req/s, 0 = unlimited)")
+                                RichText::new(crate::i18n::t("Rate cap (req/s, 0 = unlimited)"))
                                     .color(crate::theme::text_dim()),
                             );
                             ui.add_enabled_ui(!running_snapshot, |ui| {
@@ -1807,7 +1856,7 @@ impl ApiForge {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if running_snapshot {
-                            if secondary_button(ui, "Stop", true).clicked() {
+                            if secondary_button(ui, crate::i18n::t("Stop"), true).clicked() {
                                 stop_clicked = true;
                             }
                             ui.add(
@@ -1816,16 +1865,20 @@ impl ApiForge {
                                     .color(crate::theme::accent()),
                             );
                             ui.label(
-                                RichText::new("Running load test…")
+                                RichText::new(crate::i18n::t("Running load test…"))
                                     .size(11.5)
                                     .color(crate::theme::text_dim()),
                             );
-                        } else if brand_button(ui, "Start load test", collection_id.is_some())
-                            .clicked()
+                        } else if brand_button(
+                            ui,
+                            crate::i18n::t("Start load test"),
+                            collection_id.is_some(),
+                        )
+                        .clicked()
                         {
                             start = true;
                         }
-                        if secondary_button(ui, "Close", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Close"), true).clicked() {
                             close = true;
                         }
                     });
@@ -1965,7 +2018,7 @@ impl ApiForge {
                             });
                     } else {
                         ui.label(
-                            RichText::new("Create a collection first.")
+                            RichText::new(crate::i18n::t("Create a collection first."))
                                 .size(12.0)
                                 .color(crate::theme::text_faint()),
                         );
@@ -1993,22 +2046,22 @@ impl ApiForge {
                         .spacing([10.0, 6.0])
                         .show(ui, |ui| {
                             ui.label(
-                                RichText::new("Method")
+                                RichText::new(crate::i18n::t("Method"))
                                     .size(11.0)
                                     .color(crate::theme::text_dim()),
                             );
                             ui.label(
-                                RichText::new("Path contains")
+                                RichText::new(crate::i18n::t("Path contains"))
                                     .size(11.0)
                                     .color(crate::theme::text_dim()),
                             );
                             ui.label(
-                                RichText::new("Status")
+                                RichText::new(crate::i18n::t("Status"))
                                     .size(11.0)
                                     .color(crate::theme::text_dim()),
                             );
                             ui.label(
-                                RichText::new("Delay (ms)")
+                                RichText::new(crate::i18n::t("Delay (ms)"))
                                     .size(11.0)
                                     .color(crate::theme::text_dim()),
                             );
@@ -2023,7 +2076,7 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         checkbox(ui, &mut self.mock.fault_drop);
                         ui.label(
-                            RichText::new("Drop the connection without a response")
+                            RichText::new(crate::i18n::t("Drop the connection without a response"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
@@ -2034,15 +2087,19 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         text_input(ui, &mut self.mock.port, "4010", false, Some(120.0));
                         if self.mock.server.is_none() {
-                            if brand_button(ui, "Start", !self.mock.port.trim().is_empty())
-                                .clicked()
+                            if brand_button(
+                                ui,
+                                crate::i18n::t("Start"),
+                                !self.mock.port.trim().is_empty(),
+                            )
+                            .clicked()
                             {
                                 start = true;
                             }
-                        } else if secondary_button(ui, "Stop", true).clicked() {
+                        } else if secondary_button(ui, crate::i18n::t("Stop"), true).clicked() {
                             stop = true;
                         }
-                        if secondary_button(ui, "Close", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Close"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -2058,13 +2115,13 @@ impl ApiForge {
                                 chip(ui, "RUNNING", crate::theme::ok());
                                 ui.label(RichText::new(srv.base_url()).font(FontId::new(12.5, FontFamily::Monospace)).color(crate::theme::accent()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ghost_button(ui, "Copy", true).clicked() {
+                                    if ghost_button(ui, crate::i18n::t("Copy"), true).clicked() {
                                         ui.ctx().copy_text(srv.base_url());
                                     }
                                 });
                             });
                             ui.add_space(6.0);
-                            ui.label(RichText::new("Routes (matched by method + path; any saved examples are returned with their status/headers/body):").size(11.5).color(crate::theme::text_faint()));
+                            ui.label(RichText::new(crate::i18n::t("Routes (matched by method + path; any saved examples are returned with their status/headers/body):")).size(11.5).color(crate::theme::text_faint()));
                             ui.add_space(4.0);
                             ScrollArea::vertical().id_salt("mock-routes").max_height(160.0).auto_shrink([false, true]).show(ui, |ui| {
                                 for r in &srv.route_list {
@@ -2073,7 +2130,7 @@ impl ApiForge {
                             });
                         });
                         ui.add_space(8.0);
-                        ui.label(RichText::new("Point any request at the base URL + path, e.g. curl \"<base>/users\". The server keeps running while you close this dialog; stop it from the mock chip in the top bar or here.").size(11.0).color(crate::theme::text_faint()));
+                        ui.label(RichText::new(crate::i18n::t("Point any request at the base URL + path, e.g. curl \"<base>/users\". The server keeps running while you close this dialog; stop it from the mock chip in the top bar or here.")).size(11.0).color(crate::theme::text_faint()));
                     }
                     (start, stop, cancel)
                 });
@@ -2124,15 +2181,19 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         text_input(ui, &mut self.proxy.port, "8888", false, Some(110.0));
                         if self.proxy.handle.is_none() {
-                            if brand_button(ui, "Start", !self.proxy.port.trim().is_empty())
-                                .clicked()
+                            if brand_button(
+                                ui,
+                                crate::i18n::t("Start"),
+                                !self.proxy.port.trim().is_empty(),
+                            )
+                            .clicked()
                             {
                                 start = true;
                             }
-                        } else if secondary_button(ui, "Stop", true).clicked() {
+                        } else if secondary_button(ui, crate::i18n::t("Stop"), true).clicked() {
                             stop = true;
                         }
-                        if secondary_button(ui, "Close", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Close"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -2157,7 +2218,8 @@ impl ApiForge {
                                             .color(crate::theme::accent()),
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ghost_button(ui, "Copy", true).clicked() {
+                                        if ghost_button(ui, crate::i18n::t("Copy"), true).clicked()
+                                        {
                                             ui.ctx().copy_text(url.clone());
                                         }
                                     });
@@ -2178,22 +2240,32 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         row_label(ui, &format!("CAPTURED REQUESTS ({})", entries.len()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Clear", !entries.is_empty()).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Clear"), !entries.is_empty())
+                                .clicked()
+                            {
                                 clear = true;
                             }
-                            if secondary_button(ui, "Replay", !entries.is_empty() && !replaying)
-                                .on_hover_text(
-                                    "Re-send the captured requests (CONNECT tunnels are skipped)",
-                                )
-                                .clicked()
+                            if secondary_button(
+                                ui,
+                                crate::i18n::t("Replay"),
+                                !entries.is_empty() && !replaying,
+                            )
+                            .on_hover_text(crate::i18n::t(
+                                "Re-send the captured requests (CONNECT tunnels are skipped)",
+                            ))
+                            .clicked()
                             {
                                 replay_now = true;
                             }
-                            if secondary_button(ui, "Import to collection", !entries.is_empty())
-                                .on_hover_text(
-                                    "Create a saved collection from the captured requests",
-                                )
-                                .clicked()
+                            if secondary_button(
+                                ui,
+                                crate::i18n::t("Import to collection"),
+                                !entries.is_empty(),
+                            )
+                            .on_hover_text(crate::i18n::t(
+                                "Create a saved collection from the captured requests",
+                            ))
+                            .clicked()
                             {
                                 import_capture = true;
                             }
@@ -2207,7 +2279,7 @@ impl ApiForge {
                                     .color(crate::theme::accent()),
                             );
                             ui.label(
-                                RichText::new("Replaying captured requests…")
+                                RichText::new(crate::i18n::t("Replaying captured requests…"))
                                     .size(11.0)
                                     .color(crate::theme::text_dim()),
                             );
@@ -2261,7 +2333,7 @@ impl ApiForge {
                         .show(ui, |ui| {
                             if entries.is_empty() {
                                 ui.label(
-                                    RichText::new("No requests captured yet.")
+                                    RichText::new(crate::i18n::t("No requests captured yet."))
                                         .size(11.5)
                                         .color(crate::theme::text_faint()),
                                 );
@@ -2338,9 +2410,13 @@ impl ApiForge {
                                                     crate::theme::text_dim(),
                                                     FontFamily::Monospace,
                                                 );
-                                                if ghost_button(ui, "Copy URL", true)
-                                                    .on_hover_text(&e.url)
-                                                    .clicked()
+                                                if ghost_button(
+                                                    ui,
+                                                    crate::i18n::t("Copy URL"),
+                                                    true,
+                                                )
+                                                .on_hover_text(&e.url)
+                                                .clicked()
                                                 {
                                                     ui.ctx().copy_text(e.url.clone());
                                                 }
@@ -2382,7 +2458,7 @@ impl ApiForge {
                                 ui.add_space(6.0);
                                 ui.columns(2, |cols| {
                                     cols[0].label(
-                                        RichText::new("REQUEST HEADERS")
+                                        RichText::new(crate::i18n::t("REQUEST HEADERS"))
                                             .font(FontId::new(10.0, semibold_family()))
                                             .color(crate::theme::text_faint()),
                                     );
@@ -2393,7 +2469,7 @@ impl ApiForge {
                                             .color(crate::theme::text_dim()),
                                     );
                                     cols[1].label(
-                                        RichText::new("RESPONSE HEADERS")
+                                        RichText::new(crate::i18n::t("RESPONSE HEADERS"))
                                             .font(FontId::new(10.0, semibold_family()))
                                             .color(crate::theme::text_faint()),
                                     );
@@ -2406,7 +2482,7 @@ impl ApiForge {
                                 });
                                 ui.add_space(8.0);
                                 ui.label(
-                                    RichText::new("RESPONSE PREVIEW")
+                                    RichText::new(crate::i18n::t("RESPONSE PREVIEW"))
                                         .font(FontId::new(10.0, semibold_family()))
                                         .color(crate::theme::text_faint()),
                                 );
@@ -2445,7 +2521,10 @@ impl ApiForge {
                 }
                 if res.4 {
                     if entries.is_empty() {
-                        self.toast("No captured requests to import", ToastKind::Warn);
+                        self.toast(
+                            crate::i18n::t("No captured requests to import"),
+                            ToastKind::Warn,
+                        );
                     } else {
                         let mut name = format!("Captured requests ({})", entries.len());
                         let mut n = 2usize;
@@ -2576,10 +2655,12 @@ impl ApiForge {
                     }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Import", !text.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Import"), !text.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -2725,10 +2806,21 @@ impl ApiForge {
                         });
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if secondary_button(ui, "Copy JSON", !text.trim().is_empty()).clicked() {
+                        if secondary_button(
+                            ui,
+                            crate::i18n::t("Copy JSON"),
+                            !text.trim().is_empty(),
+                        )
+                        .clicked()
+                        {
                             ui.ctx().copy_text(text.clone());
                         }
-                        if secondary_button(ui, "Download JSON", !text.trim().is_empty()).clicked()
+                        if secondary_button(
+                            ui,
+                            crate::i18n::t("Download JSON"),
+                            !text.trim().is_empty(),
+                        )
+                        .clicked()
                         {
                             let path = apiforge::http::unique_download_path("export", "json");
                             let saved = (|| -> Result<String, String> {
@@ -2742,7 +2834,7 @@ impl ApiForge {
                             })();
                             download_result = Some(saved);
                         }
-                        if brand_button(ui, "Close", true).clicked() {
+                        if brand_button(ui, crate::i18n::t("Close"), true).clicked() {
                             close = true;
                         }
                     });
@@ -2781,11 +2873,13 @@ impl ApiForge {
                                 None => text.clone(),
                             };
                         }
-                        if secondary_button(ui, "Copy", !text.trim().is_empty()).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Copy"), !text.trim().is_empty())
+                            .clicked()
+                        {
                             ui.ctx().copy_text(text.clone());
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                         });
@@ -2851,12 +2945,17 @@ impl ApiForge {
                                     }
                                 });
                         }
-                        if secondary_button(ui, "Copy Markdown", !text.trim().is_empty()).clicked()
+                        if secondary_button(
+                            ui,
+                            crate::i18n::t("Copy Markdown"),
+                            !text.trim().is_empty(),
+                        )
+                        .clicked()
                         {
                             ui.ctx().copy_text(text.clone());
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                         });
@@ -2907,7 +3006,9 @@ impl ApiForge {
                         Some(i) if i < req.examples.len() => {
                             let ex = &req.examples[i];
                             ui.horizontal(|ui| {
-                                if ghost_button(ui, "← All examples", true).clicked() {
+                                if ghost_button(ui, crate::i18n::t("← All examples"), true)
+                                    .clicked()
+                                {
                                     selected = None;
                                 }
                                 ui.label(
@@ -2920,11 +3021,11 @@ impl ApiForge {
                                     &format!("{} {}", ex.response.status, ex.response.status_text),
                                     status_color(ex.response.status),
                                 );
-                                if ghost_button(ui, "Copy body", true).clicked() {
+                                if ghost_button(ui, crate::i18n::t("Copy body"), true).clicked() {
                                     ui.ctx().copy_text(ex.response.body.clone());
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ghost_button(ui, "Close", true).clicked() {
+                                    if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                         close = true;
                                     }
                                 });
@@ -2950,14 +3051,14 @@ impl ApiForge {
                                     .color(crate::theme::text_dim()),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ghost_button(ui, "Close", true).clicked() {
+                                    if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                         close = true;
                                     }
                                 });
                             });
                             ui.add_space(8.0);
                             if req.examples.is_empty() {
-                                ui.label(RichText::new("Send the request, then click \"Save example\" in the response header to keep a sample response here.").size(12.0).color(crate::theme::text_faint()));
+                                ui.label(RichText::new(crate::i18n::t("Send the request, then click \"Save example\" in the response header to keep a sample response here.")).size(12.0).color(crate::theme::text_faint()));
                             }
                             for (i, ex) in req.examples.iter().enumerate() {
                                 let (rect, resp) = ui.allocate_exact_size(
@@ -3001,11 +3102,11 @@ impl ApiForge {
                                 }
                                 let ex_id = ex.id.clone();
                                 resp.context_menu(|ui| {
-                                    if ui.button("View").clicked() {
+                                    if ui.button(crate::i18n::t("View")).clicked() {
                                         selected = Some(i);
                                         ui.close();
                                     }
-                                    if ui.button("Delete example").clicked() {
+                                    if ui.button(crate::i18n::t("Delete example")).clicked() {
                                         delete = Some(ex_id.clone());
                                         ui.close();
                                     }
@@ -3045,9 +3146,9 @@ impl ApiForge {
                     ui.add_space(8.0);
                     if self.store.cookies.is_empty() {
                         ui.label(
-                            RichText::new(
+                            RichText::new(crate::i18n::t(
                                 "No cookies yet. Set-Cookie headers on responses are stored here.",
-                            )
+                            ))
                             .size(12.0)
                             .color(crate::theme::text_faint()),
                         );
@@ -3094,8 +3195,12 @@ impl ApiForge {
                         });
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
-                        if secondary_button(ui, "Clear all cookies", !self.store.cookies.is_empty())
-                            .clicked()
+                        if secondary_button(
+                            ui,
+                            crate::i18n::t("Clear all cookies"),
+                            !self.store.cookies.is_empty(),
+                        )
+                        .clicked()
                         {
                             clear = true;
                         }
@@ -3220,14 +3325,16 @@ impl ApiForge {
                             .truncate(),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                             if running {
-                                if secondary_button(ui, "Stop", true).clicked() {
+                                if secondary_button(ui, crate::i18n::t("Stop"), true).clicked() {
                                     do_stop = true;
                                 }
-                            } else if secondary_button(ui, "Clear log", true).clicked() {
+                            } else if secondary_button(ui, crate::i18n::t("Clear log"), true)
+                                .clicked()
+                            {
                                 clear = true;
                             }
                         });
@@ -3288,9 +3395,11 @@ impl ApiForge {
                                 .show(ui, |ui| {
                                     if events.is_empty() {
                                         ui.label(
-                                            RichText::new("Waiting for server-sent events…")
-                                                .size(12.0)
-                                                .color(crate::theme::text_faint()),
+                                            RichText::new(crate::i18n::t(
+                                                "Waiting for server-sent events…",
+                                            ))
+                                            .size(12.0)
+                                            .color(crate::theme::text_faint()),
                                         );
                                     }
                                     for (_kind, line) in &events {
@@ -3307,7 +3416,7 @@ impl ApiForge {
                         });
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Live text/event-stream using this tab's URL, method, headers, auth and cookies. The request editor Send button still does a normal (buffered) request.")
+                        RichText::new(crate::i18n::t("Live text/event-stream using this tab's URL, method, headers, auth and cookies. The request editor Send button still does a normal (buffered) request."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -3371,31 +3480,37 @@ impl ApiForge {
                         row_label(ui, "SERVER");
                         text_input(ui, &mut url, "http://localhost:3000", true, Some(210.0));
                         text_input(ui, &mut namespace, "/", true, Some(90.0));
-                        checkbox(ui, &mut polling).on_hover_text(
+                        checkbox(ui, &mut polling).on_hover_text(crate::i18n::t(
                             "HTTP long-polling transport (Engine.IO polling) instead of WebSocket",
-                        );
+                        ));
                         ui.label(
-                            RichText::new("Polling")
+                            RichText::new(crate::i18n::t("Polling"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
                         if connected {
-                            if secondary_button(ui, "Disconnect", true).clicked() {
+                            if secondary_button(ui, crate::i18n::t("Disconnect"), true).clicked() {
                                 do_disconnect = true;
                             }
                             chip(ui, "CONNECTED", crate::theme::ok());
-                        } else if brand_button(ui, "Connect", !url.trim().is_empty()).clicked() {
+                        } else if brand_button(
+                            ui,
+                            crate::i18n::t("Connect"),
+                            !url.trim().is_empty(),
+                        )
+                        .clicked()
+                        {
                             do_connect = true;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                         });
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Socket.IO v4 over Engine.IO v4 WebSocket (/socket.io/?EIO=4&transport=websocket). Namespaces, events and automatic ping/pong; payloads are JSON values.")
+                        RichText::new(crate::i18n::t("Socket.IO v4 over Engine.IO v4 WebSocket (/socket.io/?EIO=4&transport=websocket). Namespaces, events and automatic ping/pong; payloads are JSON values."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -3423,7 +3538,12 @@ impl ApiForge {
                             true,
                             Some(w),
                         );
-                        if brand_button(ui, "Emit", connected && !event.trim().is_empty()).clicked()
+                        if brand_button(
+                            ui,
+                            crate::i18n::t("Emit"),
+                            connected && !event.trim().is_empty(),
+                        )
+                        .clicked()
                         {
                             do_emit = true;
                         }
@@ -3445,7 +3565,7 @@ impl ApiForge {
                                 .show(ui, |ui| {
                                     if log.is_empty() {
                                         ui.label(
-                                            RichText::new("No packets yet.")
+                                            RichText::new(crate::i18n::t("No packets yet."))
                                                 .size(12.0)
                                                 .color(crate::theme::text_faint()),
                                         );
@@ -3616,41 +3736,43 @@ impl ApiForge {
                         row_label(ui, "BROKER");
                         text_input(ui, &mut host, "test.mosquitto.org", true, Some(190.0));
                         text_input(ui, &mut port, "1883", false, Some(58.0));
-                        checkbox(ui, &mut tls).on_hover_text("TLS (use port 8883)");
+                        checkbox(ui, &mut tls).on_hover_text(crate::i18n::t("TLS (use port 8883)"));
                         ui.label(
-                            RichText::new("TLS")
+                            RichText::new(crate::i18n::t("TLS"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
-                        checkbox(ui, &mut ws).on_hover_text(
+                        checkbox(ui, &mut ws).on_hover_text(crate::i18n::t(
                             "MQTT over WebSocket (ws://…/mqtt, wss:// with TLS on port 8084/443)",
-                        );
+                        ));
                         ui.label(
-                            RichText::new("WS")
+                            RichText::new(crate::i18n::t("WS"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
                         text_input(ui, &mut client_id, "client id", false, Some(110.0));
                         if connected {
-                            if secondary_button(ui, "Disconnect", true).clicked() {
+                            if secondary_button(ui, crate::i18n::t("Disconnect"), true).clicked() {
                                 do_disconnect = true;
                             }
                             chip(ui, "ONLINE", crate::theme::ok());
                         } else {
-                            if brand_button(ui, "Connect", !host.trim().is_empty()).clicked() {
+                            if brand_button(ui, crate::i18n::t("Connect"), !host.trim().is_empty())
+                                .clicked()
+                            {
                                 do_connect = true;
                             }
                             chip(ui, "OFFLINE", crate::theme::text_faint());
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                         });
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("MQTT 3.1.1 over TCP/TLS or WebSocket (WS checkbox; ws://…:port/mqtt): QoS 0/1/2, username/password, will and retained publishes. Keepalive is off.")
+                        RichText::new(crate::i18n::t("MQTT 3.1.1 over TCP/TLS or WebSocket (WS checkbox; ws://…:port/mqtt): QoS 0/1/2, username/password, will and retained publishes. Keepalive is off."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -3693,7 +3815,7 @@ impl ApiForge {
                         );
                         if secondary_button(
                             ui,
-                            "Subscribe",
+                            crate::i18n::t("Subscribe"),
                             connected && !sub_topic.trim().is_empty(),
                         )
                         .clicked()
@@ -3706,27 +3828,34 @@ impl ApiForge {
                         row_label(ui, "PUBLISH");
                         text_input(ui, &mut pub_topic, "topic", true, Some(220.0));
                         text_input(ui, &mut pub_payload, "payload (text)", false, Some(180.0));
-                        checkbox(ui, &mut qos1).on_hover_text("QoS 1 (acknowledged with PUBACK)");
+                        checkbox(ui, &mut qos1)
+                            .on_hover_text(crate::i18n::t("QoS 1 (acknowledged with PUBACK)"));
                         ui.label(
-                            RichText::new("QoS 1")
+                            RichText::new(crate::i18n::t("QoS 1"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
-                        checkbox(ui, &mut qos2)
-                            .on_hover_text("QoS 2 (PUBREC → PUBREL → PUBCOMP, exactly-once)");
+                        checkbox(ui, &mut qos2).on_hover_text(crate::i18n::t(
+                            "QoS 2 (PUBREC → PUBREL → PUBCOMP, exactly-once)",
+                        ));
                         ui.label(
-                            RichText::new("QoS 2")
+                            RichText::new(crate::i18n::t("QoS 2"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
-                        checkbox(ui, &mut retain).on_hover_text("Retain flag on published message");
+                        checkbox(ui, &mut retain)
+                            .on_hover_text(crate::i18n::t("Retain flag on published message"));
                         ui.label(
-                            RichText::new("Retain")
+                            RichText::new(crate::i18n::t("Retain"))
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
-                        if brand_button(ui, "Publish", connected && !pub_topic.trim().is_empty())
-                            .clicked()
+                        if brand_button(
+                            ui,
+                            crate::i18n::t("Publish"),
+                            connected && !pub_topic.trim().is_empty(),
+                        )
+                        .clicked()
                         {
                             do_pub = true;
                         }
@@ -3748,7 +3877,7 @@ impl ApiForge {
                                 .show(ui, |ui| {
                                     if log.is_empty() {
                                         ui.label(
-                                            RichText::new("No messages yet.")
+                                            RichText::new(crate::i18n::t("No messages yet."))
                                                 .size(12.0)
                                                 .color(crate::theme::text_faint()),
                                         );
@@ -3914,11 +4043,13 @@ impl ApiForge {
                             false,
                             Some(w),
                         );
-                        if secondary_button(ui, "Load WSDL", !url.trim().is_empty()).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Load WSDL"), !url.trim().is_empty())
+                            .clicked()
+                        {
                             do_load = true;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                         });
@@ -3958,7 +4089,7 @@ impl ApiForge {
                         });
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new("OPERATIONS")
+                            RichText::new(crate::i18n::t("OPERATIONS"))
                                 .font(FontId::new(10.5, semibold_family()))
                                 .color(crate::theme::text_faint()),
                         );
@@ -3997,7 +4128,7 @@ impl ApiForge {
                         }
                         ui.add_space(6.0);
                         ui.label(
-                            RichText::new("PARAMS (JSON object or raw child XML)")
+                            RichText::new(crate::i18n::t("PARAMS (JSON object or raw child XML)"))
                                 .font(FontId::new(10.5, semibold_family()))
                                 .color(crate::theme::text_faint()),
                         );
@@ -4012,9 +4143,9 @@ impl ApiForge {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             checkbox(ui, &mut wss_enabled)
-                                .on_hover_text("Add WS-Security UsernameToken to the SOAP Header");
+                                .on_hover_text(crate::i18n::t("Add WS-Security UsernameToken to the SOAP Header"));
                             ui.label(
-                                RichText::new("WS-Security UsernameToken")
+                                RichText::new(crate::i18n::t("WS-Security UsernameToken"))
                                     .size(11.5)
                                     .color(crate::theme::text_dim()),
                             );
@@ -4028,7 +4159,7 @@ impl ApiForge {
                                     Some(110.0),
                                 );
                                 checkbox(ui, &mut wss_digest)
-                                    .on_hover_text("OASIS PasswordDigest: Base64(SHA-1(nonce || created || password))");
+                                    .on_hover_text(crate::i18n::t("OASIS PasswordDigest: Base64(SHA-1(nonce || created || password))"));
                                 ui.label(
                                     RichText::new(if wss_digest {
                                         "PasswordDigest"
@@ -4060,10 +4191,12 @@ impl ApiForge {
                         });
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            if secondary_button(ui, "Build envelope", true).clicked() {
+                            if secondary_button(ui, crate::i18n::t("Build envelope"), true)
+                                .clicked()
+                            {
                                 do_build = true;
                             }
-                            if brand_button(ui, "Send SOAP", true).clicked() {
+                            if brand_button(ui, crate::i18n::t("Send SOAP"), true).clicked() {
                                 do_send = true;
                             }
                             if let Some(env) = &envelope {
@@ -4104,7 +4237,7 @@ impl ApiForge {
                         }
                     } else if error.is_none() {
                         ui.label(
-                            RichText::new("Enter a WSDL URL and click Load WSDL. Operations, endpoint and SOAPAction come from the document; the request body is generated as a SOAP envelope.")
+                            RichText::new(crate::i18n::t("Enter a WSDL URL and click Load WSDL. Operations, endpoint and SOAPAction come from the document; the request body is generated as a SOAP envelope."))
                                 .size(11.5)
                                 .color(crate::theme::text_faint()),
                         );
@@ -4203,7 +4336,8 @@ impl ApiForge {
                                         .font(FontId::new(11.0, FontFamily::Monospace))
                                         .color(crate::theme::text_dim()),
                                     );
-                                    if secondary_button(ui, "Save", true).clicked() {
+                                    if secondary_button(ui, crate::i18n::t("Save"), true).clicked()
+                                    {
                                         save_att = Some(i);
                                     }
                                 });
@@ -4219,7 +4353,7 @@ impl ApiForge {
                     }
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("SOAP 1.1: text/xml + quoted SOAPAction header. SOAP 1.2 bindings detected in the WSDL switch to application/soap+xml (action in Content-Type per spec). Faults are extracted with faultcode/faultstring. MTOM/XOP multipart/related responses expose attachments; outgoing MTOM accepts one base64 attachment.")
+                        RichText::new(crate::i18n::t("SOAP 1.1: text/xml + quoted SOAPAction header. SOAP 1.2 bindings detected in the WSDL switch to application/soap+xml (action in Content-Type per spec). Faults are extracted with faultcode/faultstring. MTOM/XOP multipart/related responses expose attachments; outgoing MTOM accepts one base64 attachment."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -4439,7 +4573,7 @@ impl ApiForge {
                         if client.is_none() {
                             if brand_button(
                                 ui,
-                                "Connect & Subscribe",
+                                crate::i18n::t("Connect & Subscribe"),
                                 !url.trim().is_empty() && !query.trim().is_empty(),
                             )
                             .clicked()
@@ -4447,7 +4581,7 @@ impl ApiForge {
                                 do_connect = true;
                             }
                         } else {
-                            if secondary_button(ui, "Stop", true).clicked() {
+                            if secondary_button(ui, crate::i18n::t("Stop"), true).clicked() {
                                 do_stop = true;
                             }
                         }
@@ -4458,12 +4592,12 @@ impl ApiForge {
                         let w = (ui.available_width() - 150.0).max(200.0);
                         text_input(ui, &mut variables, "{\"id\": 1}", false, Some(w));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                             if client.is_none()
                                 && !log.is_empty()
-                                && ghost_button(ui, "Clear", true).clicked()
+                                && ghost_button(ui, crate::i18n::t("Clear"), true).clicked()
                             {
                                 clear = true;
                             }
@@ -4471,7 +4605,7 @@ impl ApiForge {
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("SUBSCRIBE QUERY")
+                        RichText::new(crate::i18n::t("SUBSCRIBE QUERY"))
                             .font(FontId::new(10.5, semibold_family()))
                             .color(crate::theme::text_faint()),
                     );
@@ -4532,7 +4666,7 @@ impl ApiForge {
                                 .stick_to_bottom(true)
                                 .show(ui, |ui| {
                                     if log.is_empty() {
-                                        ui.label(RichText::new("Connect to start a subscription. Data payloads stream here.").size(12.0).color(crate::theme::text_faint()));
+                                        ui.label(RichText::new(crate::i18n::t("Connect to start a subscription. Data payloads stream here.")).size(12.0).color(crate::theme::text_faint()));
                                     }
                                     for (kind, line) in &log {
                                         ui.add(
@@ -4548,7 +4682,7 @@ impl ApiForge {
                         });
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Uses the graphql-transport-ws protocol: connection_init → connection_ack, then subscribe with JSON variables; next/error/complete payloads stream into the log. Ping frames are answered with pong.")
+                        RichText::new(crate::i18n::t("Uses the graphql-transport-ws protocol: connection_init → connection_ack, then subscribe with JSON variables; next/error/complete payloads stream into the log. Ping frames are answered with pong."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -4628,10 +4762,12 @@ impl ApiForge {
                             true,
                             Some(w),
                         );
-                        if brand_button(ui, "Reflect", !target.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Reflect"), !target.trim().is_empty())
+                            .clicked()
+                        {
                             connect = true;
                         }
-                        if ghost_button(ui, "Close", true).clicked() {
+                        if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                             close = true;
                         }
                     });
@@ -4645,13 +4781,19 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         row_label(ui, "PROTO");
                         ui.label(
-                            RichText::new(".proto source (compiled locally, no reflection needed)")
-                                .size(11.0)
-                                .color(crate::theme::text_faint()),
+                            RichText::new(crate::i18n::t(
+                                ".proto source (compiled locally, no reflection needed)",
+                            ))
+                            .size(11.0)
+                            .color(crate::theme::text_faint()),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if secondary_button(ui, "Load .proto", !proto_source.trim().is_empty())
-                                .clicked()
+                            if secondary_button(
+                                ui,
+                                crate::i18n::t("Load .proto"),
+                                !proto_source.trim().is_empty(),
+                            )
+                            .clicked()
                             {
                                 load_proto = true;
                             }
@@ -4679,7 +4821,7 @@ impl ApiForge {
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Uses gRPC server reflection (v1, falls back to v1alpha). Alternatively paste .proto source above and choose Load .proto to compile descriptors locally (services, methods, request templates). Unary and streaming calls with JSON request/response via dynamic protobuf descriptors.")
+                        RichText::new(crate::i18n::t("Uses gRPC server reflection (v1, falls back to v1alpha). Alternatively paste .proto source above and choose Load .proto to compile descriptors locally (services, methods, request templates). Unary and streaming calls with JSON request/response via dynamic protobuf descriptors."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -4698,7 +4840,7 @@ impl ApiForge {
                     if let Some(sch) = &schema {
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
-                            section_label(ui, "METHODS");
+                            section_label(ui, crate::i18n::t("METHODS"));
                             ui.label(
                                 RichText::new(format!(
                                     "{} services · {} methods · schema from {}",
@@ -4765,7 +4907,7 @@ impl ApiForge {
                                 ui.add_space(4.0);
                             }
                             ui.horizontal(|ui| {
-                                section_label(ui, "REQUEST JSON");
+                                section_label(ui, crate::i18n::t("REQUEST JSON"));
                                 ui.label(
                                     RichText::new(format!("({})", m.input_type))
                                         .size(11.0)
@@ -4777,7 +4919,7 @@ impl ApiForge {
                             ui.add_space(8.0);
                             ui.horizontal(|ui| {
                                 let can_call = !request_json.trim().is_empty();
-                                if brand_button(ui, "Invoke", can_call).clicked() {
+                                if brand_button(ui, crate::i18n::t("Invoke"), can_call).clicked() {
                                     invoke = true;
                                 }
                                 ui.label(
@@ -4796,7 +4938,9 @@ impl ApiForge {
                                             .color(crate::theme::text_faint()),
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if secondary_button(ui, "Copy JSON", true).clicked() {
+                                        if secondary_button(ui, crate::i18n::t("Copy JSON"), true)
+                                            .clicked()
+                                        {
                                             ui.ctx().copy_text(r.json.clone());
                                         }
                                     });
@@ -4829,7 +4973,7 @@ impl ApiForge {
                         }
                     } else if error.is_none() {
                         ui.add_space(10.0);
-                        ui.label(RichText::new("Enter a server address and click Reflect to discover services and methods.").size(12.0).color(crate::theme::text_dim()));
+                        ui.label(RichText::new(crate::i18n::t("Enter a server address and click Reflect to discover services and methods.")).size(12.0).color(crate::theme::text_dim()));
                     }
                     (connect, load_proto, invoke, close)
                 });
@@ -4945,7 +5089,7 @@ impl ApiForge {
                     let mut insert: Option<(bool, String)> = None;
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new("ENDPOINT")
+                            RichText::new(crate::i18n::t("ENDPOINT"))
                                 .font(FontId::new(10.5, semibold_family()))
                                 .color(crate::theme::text_faint()),
                         );
@@ -4958,10 +5102,10 @@ impl ApiForge {
                             .truncate(),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
-                            if secondary_button(ui, "Re-run", true).clicked() {
+                            if secondary_button(ui, crate::i18n::t("Re-run"), true).clicked() {
                                 rerun = true;
                             }
                         });
@@ -5103,7 +5247,9 @@ impl ApiForge {
                                                             Layout::right_to_left(Align::Center),
                                                             |ui| {
                                                                 if secondary_button(
-                                                                    ui, "+ Insert", true,
+                                                                    ui,
+                                                                    crate::i18n::t("+ Insert"),
+                                                                    true,
                                                                 )
                                                                 .clicked()
                                                                 {
@@ -5130,7 +5276,9 @@ impl ApiForge {
                                 });
                         } else {
                             ui.horizontal(|ui| {
-                                if secondary_button(ui, "Copy schema text", true).clicked() {
+                                if secondary_button(ui, crate::i18n::t("Copy schema text"), true)
+                                    .clicked()
+                                {
                                     ui.ctx().copy_text(schema_text.clone());
                                 }
                             });
@@ -5146,14 +5294,14 @@ impl ApiForge {
                         }
                     } else if error.is_none() {
                         ui.label(
-                            RichText::new("Introspection returned no schema.")
+                            RichText::new(crate::i18n::t("Introspection returned no schema."))
                                 .size(12.0)
                                 .color(crate::theme::text_faint()),
                         );
                     }
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new("Uses this tab's URL, headers and auth (resolved with the active environment). Insert replaces the Query/Variables editors with the generated operation and runs on Send.")
+                        RichText::new(crate::i18n::t("Uses this tab's URL, headers and auth (resolved with the active environment). Insert replaces the Query/Variables editors with the generated operation and runs on Send."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -5193,19 +5341,20 @@ impl ApiForge {
                     let mut close = false;
                     ui.horizontal(|ui| {
                         row_label(ui, "SHARE");
-                        ui.label(RichText::new("Portable bundle of the active workspace. Copy it to the clipboard, a chat or a file.").size(11.0).color(crate::theme::text_faint()));
+                        ui.label(RichText::new(crate::i18n::t("Portable bundle of the active workspace. Copy it to the clipboard, a chat or a file.")).size(11.0).color(crate::theme::text_faint()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ghost_button(ui, "Close", true).clicked() {
+                            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                                 close = true;
                             }
                         });
                     });
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        if secondary_button(ui, "Copy share link", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Copy share link"), true).clicked() {
                             ui.ctx().copy_text(share_link.clone());
                         }
-                        if secondary_button(ui, "Copy bundle JSON", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Copy bundle JSON"), true).clicked()
+                        {
                             ui.ctx().copy_text(export_json.clone());
                         }
                         ui.label(
@@ -5220,14 +5369,14 @@ impl ApiForge {
                     });
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("SHARE LINK")
+                        RichText::new(crate::i18n::t("SHARE LINK"))
                             .font(FontId::new(10.5, semibold_family()))
                             .color(crate::theme::text_faint()),
                     );
                     let mut link_view = share_link.clone();
                     text_input(ui, &mut link_view, "", false, Some(ui.available_width()));
                     ui.add_space(4.0);
-                    ui.label(RichText::new("BUNDLE JSON (collections, environments, variables, scripts, history, settings)").font(FontId::new(10.5, semibold_family())).color(crate::theme::text_faint()));
+                    ui.label(RichText::new(crate::i18n::t("BUNDLE JSON (collections, environments, variables, scripts, history, settings)")).font(FontId::new(10.5, semibold_family())).color(crate::theme::text_faint()));
                     let w = ui.available_width();
                     ScrollArea::vertical()
                         .id_salt("ws-export-json")
@@ -5238,9 +5387,9 @@ impl ApiForge {
                         });
                     ui.add_space(10.0);
                     ui.label(
-                        RichText::new(
+                        RichText::new(crate::i18n::t(
                             "NOSTR (share via public relays, kind 30078 event, no server needed)",
-                        )
+                        ))
                         .font(FontId::new(10.5, semibold_family()))
                         .color(crate::theme::text_faint()),
                     );
@@ -5255,11 +5404,12 @@ impl ApiForge {
                             false,
                             Some(w),
                         );
-                        if brand_button(ui, "Publish to Nostr", true).clicked() {
+                        if brand_button(ui, crate::i18n::t("Publish to Nostr"), true).clicked() {
                             do_publish = true;
                         }
                         if !nostr_link.is_empty()
-                            && secondary_button(ui, "Copy Nostr link", true).clicked()
+                            && secondary_button(ui, crate::i18n::t("Copy Nostr link"), true)
+                                .clicked()
                         {
                             ui.ctx().copy_text(nostr_link.clone());
                         }
@@ -5290,7 +5440,7 @@ impl ApiForge {
                     });
                     ui.add_space(2.0);
                     ui.label(
-                        RichText::new("With a recipient pubkey the bundle is NIP-44 v2 encrypted (ECDH secp256k1 → HKDF-SHA256 → ChaCha20 → HMAC-SHA256) before signing; the recipient imports the link with their own local Nostr identity key. Empty = public plaintext.")
+                        RichText::new(crate::i18n::t("With a recipient pubkey the bundle is NIP-44 v2 encrypted (ECDH secp256k1 → HKDF-SHA256 → ChaCha20 → HMAC-SHA256) before signing; the recipient imports the link with their own local Nostr identity key. Empty = public plaintext."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -5322,7 +5472,7 @@ impl ApiForge {
                                 do_delete = true;
                             }
                             ui.label(
-                                RichText::new("Publishes a NIP-09 kind 5 deletion request for this event to the relays above.")
+                                RichText::new(crate::i18n::t("Publishes a NIP-09 kind 5 deletion request for this event to the relays above."))
                                     .size(11.0)
                                     .color(crate::theme::text_faint()),
                             );
@@ -5342,7 +5492,7 @@ impl ApiForge {
                         ui.label(RichText::new(&nostr_msg).size(11.0).color(color));
                     }
                     ui.add_space(10.0);
-                    ui.label(RichText::new("IMPORT (paste a bundle JSON, apiforge://share/workspace/<base64>, or apiforge://nostr/<event-id-or-nevent>?relays=… link)").font(FontId::new(10.5, semibold_family())).color(crate::theme::text_faint()));
+                    ui.label(RichText::new(crate::i18n::t("IMPORT (paste a bundle JSON, apiforge://share/workspace/<base64>, or apiforge://nostr/<event-id-or-nevent>?relays=… link)")).font(FontId::new(10.5, semibold_family())).color(crate::theme::text_faint()));
                     let w = ui.available_width();
                     text_input(
                         ui,
@@ -5354,7 +5504,7 @@ impl ApiForge {
                     ui.add_space(6.0);
                     if brand_button(
                         ui,
-                        "Import as new workspace",
+                        crate::i18n::t("Import as new workspace"),
                         !import_text.trim().is_empty(),
                     )
                     .clicked()
@@ -5375,7 +5525,7 @@ impl ApiForge {
                     }
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Import always creates a new workspace (never overwrites an existing one) and switches to it; the imported data is stored in its own local JSON file. Nothing is uploaded; the bundle is plain JSON or base64.")
+                        RichText::new(crate::i18n::t("Import always creates a new workspace (never overwrites an existing one) and switches to it; the imported data is stored in its own local JSON file. Nothing is uploaded; the bundle is plain JSON or base64."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -5434,13 +5584,16 @@ impl ApiForge {
                                         );
                                         nostr_link.clear();
                                         self.toast(
-                                            "Nostr deletion request published",
+                                            crate::i18n::t("Nostr deletion request published"),
                                             ToastKind::Ok,
                                         );
                                     }
                                     Err(e) => {
                                         nostr_msg = format!("Delete failed: {e}");
-                                        self.toast("Nostr deletion request failed", ToastKind::Err);
+                                        self.toast(
+                                            crate::i18n::t("Nostr deletion request failed"),
+                                            ToastKind::Err,
+                                        );
                                     }
                                 }
                             }
@@ -5492,16 +5645,18 @@ impl ApiForge {
                     }
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Each workspace has its own collections, environments, history and settings (its own JSON file on this machine). Unlimited and free.")
+                        RichText::new(crate::i18n::t("Each workspace has its own collections, environments, history and settings (its own JSON file on this machine). Unlimited and free."))
                             .size(11.0)
                             .color(crate::theme::text_faint()),
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Create", !name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Create"), !name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -5532,10 +5687,12 @@ impl ApiForge {
                     }
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        if brand_button(ui, "Rename", !name.trim().is_empty()).clicked() {
+                        if brand_button(ui, crate::i18n::t("Rename"), !name.trim().is_empty())
+                            .clicked()
+                        {
                             submit = true;
                         }
-                        if secondary_button(ui, "Cancel", true).clicked() {
+                        if secondary_button(ui, crate::i18n::t("Cancel"), true).clicked() {
                             cancel = true;
                         }
                     });
@@ -5558,7 +5715,7 @@ impl ApiForge {
         let mut send = false;
         let mut close = false;
         ui.label(
-            RichText::new("Connect to a ws:// or wss:// endpoint, then send text frames. Incoming and outgoing messages are listed below (last 400).")
+            RichText::new(crate::i18n::t("Connect to a ws:// or wss:// endpoint, then send text frames. Incoming and outgoing messages are listed below (last 400)."))
                 .size(11.5)
                 .color(crate::theme::text_faint()),
         );
@@ -5579,17 +5736,23 @@ impl ApiForge {
                 connect = true;
             }
             if self.ws.connected {
-                if secondary_button(ui, "Disconnect", true).clicked() {
+                if secondary_button(ui, crate::i18n::t("Disconnect"), true).clicked() {
                     disconnect = true;
                 }
                 chip(ui, "CONNECTED", crate::theme::ok());
             } else {
-                if brand_button(ui, "Connect", !self.ws.url.trim().is_empty()).clicked() {
+                if brand_button(
+                    ui,
+                    crate::i18n::t("Connect"),
+                    !self.ws.url.trim().is_empty(),
+                )
+                .clicked()
+                {
                     connect = true;
                 }
                 chip(ui, "OFFLINE", crate::theme::text_faint());
             }
-            if ghost_button(ui, "Close", true).clicked() {
+            if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                 close = true;
             }
         });
@@ -5606,7 +5769,7 @@ impl ApiForge {
             );
             if !self.ws.log.is_empty() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ghost_button(ui, "Clear log", true).clicked() {
+                    if ghost_button(ui, crate::i18n::t("Clear log"), true).clicked() {
                         self.ws.log.clear();
                     }
                 });
@@ -5629,7 +5792,7 @@ impl ApiForge {
                     .show(ui, |ui| {
                         if self.ws.log.is_empty() {
                             ui.label(
-                                RichText::new("No messages yet.")
+                                RichText::new(crate::i18n::t("No messages yet."))
                                     .size(12.0)
                                     .color(crate::theme::text_faint()),
                             );
@@ -5680,7 +5843,7 @@ impl ApiForge {
             }
             if brand_button(
                 ui,
-                "Send",
+                crate::i18n::t("Send"),
                 self.ws.connected && !self.ws.input.trim().is_empty(),
             )
             .clicked()
@@ -5702,7 +5865,7 @@ impl ApiForge {
             row_label(ui, "COLLECTION");
             ui.add_space(3.0);
             if cols.is_empty() {
-                ui.label(RichText::new("Create a collection first.").size(12.0).color(crate::theme::text_faint()));
+                ui.label(RichText::new(crate::i18n::t("Create a collection first.")).size(12.0).color(crate::theme::text_faint()));
             } else {
                 let sel = self.runner.collection_id.clone().and_then(|id| cols.iter().find(|(c, _)| *c == id).map(|(_, n)| n.clone())).unwrap_or_else(|| cols[0].1.clone());
                 let col_w = ui.available_width();
@@ -5730,7 +5893,7 @@ impl ApiForge {
             }
             ui.add_space(10.0);
             egui::Grid::new("runner-grid").num_columns(2).spacing([14.0, 8.0]).show(ui, |ui| {
-                ui.label(RichText::new("Iterations").color(crate::theme::text_dim()));
+                ui.label(RichText::new(crate::i18n::t("Iterations")).color(crate::theme::text_dim()));
                 ui.add_sized(
                     Vec2::new(130.0, 26.0),
                     egui::DragValue::new(&mut self.runner.iterations)
@@ -5739,7 +5902,7 @@ impl ApiForge {
                         .suffix("×"),
                 );
                 ui.end_row();
-                ui.label(RichText::new("Delay between requests (ms)").color(crate::theme::text_dim()));
+                ui.label(RichText::new(crate::i18n::t("Delay between requests (ms)")).color(crate::theme::text_dim()));
                 ui.add_sized(
                     Vec2::new(130.0, 26.0),
                     egui::DragValue::new(&mut self.runner.delay_ms)
@@ -5747,8 +5910,8 @@ impl ApiForge {
                         .speed(5.0),
                 );
                 ui.end_row();
-                ui.label(RichText::new("Data file (JSON array or CSV, optional)").color(crate::theme::text_dim()));
-                ui.add(egui::TextEdit::singleline(&mut self.runner.data_path).desired_width(300.0).hint_text("/path/to/data.csv"));
+                ui.label(RichText::new(crate::i18n::t("Data file (JSON array or CSV, optional)")).color(crate::theme::text_dim()));
+                ui.add(egui::TextEdit::singleline(&mut self.runner.data_path).desired_width(300.0).hint_text(crate::i18n::t("/path/to/data.csv")));
                 ui.end_row();
             });
             if let Some(err) = &self.runner.data_error {
@@ -5772,19 +5935,19 @@ impl ApiForge {
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 if self.runner.running {
-                    if secondary_button(ui, "Stop", true).clicked() {
+                    if secondary_button(ui, crate::i18n::t("Stop"), true).clicked() {
                         stop = true;
                     }
                     ui.label(RichText::new(&self.runner.status).size(12.0).color(crate::theme::warn()));
                 } else {
-                    if brand_button(ui, "Run", true).clicked() {
+                    if brand_button(ui, crate::i18n::t("Run"), true).clicked() {
                         start = true;
                     }
                     if !self.runner.status.is_empty() {
                         ui.label(RichText::new(&self.runner.status).size(12.0).color(if self.runner.done { crate::theme::ok() } else { crate::theme::text_dim() }));
                     }
                 }
-                if secondary_button(ui, "Close", true).clicked() {
+                if secondary_button(ui, crate::i18n::t("Close"), true).clicked() {
                     cancel = true;
                 }
             });
@@ -5795,18 +5958,18 @@ impl ApiForge {
             let passed = self.runner.results.iter().filter(|r| r.passed()).count();
             let failed = total.saturating_sub(passed);
             ui.horizontal(|ui| {
-                section_label(ui, "RESULTS");
+                section_label(ui, crate::i18n::t("RESULTS"));
                 chip(ui, &format!("{total} requests"), crate::theme::text_dim());
                 chip(ui, &format!("{passed} passed"), crate::theme::ok());
                 if failed > 0 {
                     chip(ui, &format!("{failed} failed"), crate::theme::err());
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if secondary_button(ui, "Copy JSON report", true).clicked() {
+                    if secondary_button(ui, crate::i18n::t("Copy JSON report"), true).clicked() {
                         ui.ctx()
                             .copy_text(apiforge::runner::results_json(&self.runner.results));
                     }
-                    if secondary_button(ui, "Copy CSV report", true).clicked() {
+                    if secondary_button(ui, crate::i18n::t("Copy CSV report"), true).clicked() {
                         ui.ctx()
                             .copy_text(apiforge::runner::results_csv(&self.runner.results));
                     }
@@ -5913,7 +6076,7 @@ impl ApiForge {
             .iter()
             .map(|c| (c.id.clone(), c.name.clone()))
             .collect();
-        ui.label(RichText::new("Monitors run a collection on a schedule and keep the last 50 run summaries. They start automatically when ApiForge opens if enabled.").size(11.5).color(crate::theme::text_faint()));
+        ui.label(RichText::new(crate::i18n::t("Monitors run a collection on a schedule and keep the last 50 run summaries. They start automatically when ApiForge opens if enabled.")).size(11.5).color(crate::theme::text_faint()));
         ui.add_space(8.0);
         let runs_snap = self.store.monitors.clone();
         let mut toggles: Vec<(String, bool)> = Vec::new();
@@ -5926,7 +6089,7 @@ impl ApiForge {
             .show(ui, |ui| {
                 if runs_snap.is_empty() {
                     ui.label(
-                        RichText::new("No monitors yet.")
+                        RichText::new(crate::i18n::t("No monitors yet."))
                             .size(12.0)
                             .color(crate::theme::text_faint()),
                     );
@@ -5965,7 +6128,7 @@ impl ApiForge {
                                 chip(ui, &format!("every {}s", m.interval_secs.max(5)), crate::theme::text_dim());
                                 ui.label(RichText::new(&col_name).size(11.5).color(crate::theme::text_faint()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ghost_button(ui, "Delete", true).clicked() {
+                                    if ghost_button(ui, crate::i18n::t("Delete"), true).clicked() {
                                         deletes.push(m.id.clone());
                                     }
                                     if let Some(last) = m.runs.first() {
@@ -6034,7 +6197,7 @@ impl ApiForge {
                             let mut edited = false;
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new("Alert webhook")
+                                    RichText::new(crate::i18n::t("Alert webhook"))
                                         .size(10.5)
                                         .color(crate::theme::text_faint()),
                                 );
@@ -6048,7 +6211,7 @@ impl ApiForge {
                                 .changed();
                                 edited |= checkbox(ui, &mut notify).changed();
                                 ui.label(
-                                    RichText::new("desktop notify")
+                                    RichText::new(crate::i18n::t("desktop notify"))
                                         .size(10.5)
                                         .color(crate::theme::text_faint()),
                                 );
@@ -6088,7 +6251,7 @@ impl ApiForge {
         ui.add_space(10.0);
         ui.separator();
         ui.add_space(8.0);
-        section_label(ui, "NEW MONITOR");
+        section_label(ui, crate::i18n::t("NEW MONITOR"));
         ui.add_space(4.0);
         let name_id = egui::Id::unique("af-mon-new-name");
         let mut name = ui.data_mut(|d| d.get_temp::<String>(name_id).unwrap_or_default());
@@ -6123,7 +6286,7 @@ impl ApiForge {
             }
             if brand_button(
                 ui,
-                "Add",
+                crate::i18n::t("Add"),
                 !name.trim().is_empty() && !selected_col.is_empty(),
             )
             .clicked()
@@ -6159,10 +6322,10 @@ impl ApiForge {
         }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            if secondary_button(ui, "Close", true).clicked() {
+            if secondary_button(ui, crate::i18n::t("Close"), true).clicked() {
                 close = true;
             }
-            ui.label(RichText::new("Runs use the current environment variables and collection settings at send time.").size(11.0).color(crate::theme::text_faint()));
+            ui.label(RichText::new(crate::i18n::t("Runs use the current environment variables and collection settings at send time.")).size(11.0).color(crate::theme::text_faint()));
         });
         close
     }
