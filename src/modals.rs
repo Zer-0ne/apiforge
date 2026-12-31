@@ -1456,8 +1456,11 @@ impl ApiForge {
                 mut query,
                 mut selected,
             } => {
-                let actions =
-                    apiforge::search::palette_actions(&query, &self.store.settings.shortcuts);
+                let actions = apiforge::search::palette_actions_localized(
+                    &query,
+                    &self.store.settings.shortcuts,
+                    &|text| crate::i18n::td(text).to_string(),
+                );
                 if !actions.is_empty() {
                     if ctx.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
                         selected = (selected + 1) % actions.len();

@@ -255,6 +255,16 @@ pub struct PaletteAction {
 
 /// Command palette entries (filtered by query).
 pub fn palette_actions(query: &str, shortcuts: &ShortcutSettings) -> Vec<PaletteAction> {
+    palette_actions_localized(query, shortcuts, &|text| text.to_string())
+}
+
+/// Like [`palette_actions`], but the query also matches the translated title and
+/// category that `label` returns, so users can search in their own language.
+pub fn palette_actions_localized(
+    query: &str,
+    shortcuts: &ShortcutSettings,
+    label: &dyn Fn(&str) -> String,
+) -> Vec<PaletteAction> {
     let sc = shortcuts;
     let mut all: Vec<PaletteAction> = vec![
         PaletteAction {
@@ -380,12 +390,14 @@ pub fn palette_actions(query: &str, shortcuts: &ShortcutSettings) -> Vec<Palette
     ];
     let q = query.trim();
     if !q.is_empty() {
-        all.retain(|a| score_text(&a.title, q) >= 0 || score_text(a.category, q) >= 40);
-        all.sort_by(|a, b| {
-            score_text(&a.title, q)
-                .cmp(&score_text(&b.title, q))
-                .reverse()
+        let title =
+            |a: &PaletteAction| score_text(&a.title, q).max(score_text(&label(&a.title), q));
+        all.retain(|a| {
+            title(a) >= 0
+                || score_text(a.category, q) >= 40
+                || score_text(&label(a.category), q) >= 40
         });
+        all.sort_by(|a, b| title(a).cmp(&title(b)).reverse());
     }
     all
 }
@@ -503,6 +515,14 @@ mod tests {
     #[test]
     fn palette_filters_actions() {
         let sc = ShortcutSettings::default();
+        let translated = palette_actions_localized("lasttest", &sc, &|text| {
+            if text == "Load test" {
+                "Lasttest".to_string()
+            } else {
+                text.to_string()
+            }
+        });
+        assert!(translated.iter().any(|a| a.title == "Load test"));
         let all = palette_actions("", &sc);
         assert!(all.iter().any(|a| a.id == "settings"));
         assert!(all.iter().any(|a| a.id == "flows"));
