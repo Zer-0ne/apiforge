@@ -1500,7 +1500,7 @@ impl ApiForge {
                                 let is_sel = i == selected.min(actions.len().saturating_sub(1));
                                 let title = RichText::new(format!(
                                     "{}  ·  {}",
-                                    crate::i18n::td(a.title),
+                                    crate::i18n::td(&a.title),
                                     crate::i18n::td(a.category)
                                 ))
                                 .size(12.5)

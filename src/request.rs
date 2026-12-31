@@ -375,7 +375,7 @@ const BODY_MODES: [&str; 6] = [
     "raw",
     "x-www-form-urlencoded",
     "form-data",
-    crate::i18n::t("binary file"),
+    "binary file",
     "GraphQL",
 ];
 
@@ -425,7 +425,7 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
     let mut introspect = false;
     let mut idx = body_mode_idx(&spec.body);
     ui.horizontal(|ui| {
-        if select_index(ui, &BODY_MODES, &mut idx, 210.0) {
+        if select_index(ui, &BODY_MODES.map(crate::i18n::td), &mut idx, 210.0) {
             switch_body_mode(&mut spec.body, idx);
         }
         if let Body::Raw { lang, .. } = &spec.body {
