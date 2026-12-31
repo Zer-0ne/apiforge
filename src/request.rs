@@ -95,7 +95,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                 );
                 if settings.show_url_tooltip && !tab.spec.url.trim().is_empty() {
                     let resolved = store.var_bag_for(collection_id).resolve(&tab.spec.url);
-                    resp = resp.on_hover_text(format!("Sends to: {resolved}"));
+                    resp = resp.on_hover_text(crate::i18n::tf("Sends to: {}", &[&(resolved)]));
                 }
                 if tab.focus_url {
                     resp.request_focus();
@@ -119,7 +119,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                 .map(|c| c.name.clone())
                 .unwrap_or_else(|| "Collection".into());
             ui.label(
-                RichText::new(col_name)
+                RichText::new(crate::i18n::tn(&col_name))
                     .size(11.5)
                     .color(crate::theme::text_faint()),
             );
@@ -129,13 +129,13 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                     .color(crate::theme::text_faint()),
             );
             ui.label(
-                RichText::new(tab.title.clone())
+                RichText::new(crate::i18n::tn(&tab.title))
                     .size(11.5)
                     .color(crate::theme::text_dim()),
             );
             ui.add_space(2.0);
             if tab.dirty() {
-                chip(ui, "UNSAVED", crate::theme::warn());
+                chip(ui, crate::i18n::t("UNSAVED"), crate::theme::warn());
             }
         } else {
             chip(ui, "DRAFT", crate::theme::text_dim());
@@ -303,7 +303,13 @@ fn show_params(ui: &mut Ui, spec: &mut RequestSpec) {
         ui.add_space(12.0);
         section_label(ui, crate::i18n::t("PATH VARIABLES"));
         ui.add_space(4.0);
-        kv_editor(ui, &mut spec.path_vars, "name", "value", false);
+        kv_editor(
+            ui,
+            &mut spec.path_vars,
+            crate::i18n::t("name"),
+            crate::i18n::t("value"),
+            false,
+        );
     }
     let _ = url_before;
 
@@ -333,9 +339,9 @@ fn show_auth(ui: &mut Ui, tab: &mut Tab, store: &Store, bag: &VarBag, settings: 
             ui.add_space(8.0);
             let label = match &a {
                 Auth::Inherit | Auth::None => {
-                    "No auth configured on parents (effective: No auth)".to_string()
+                    crate::i18n::t("No auth configured on parents (effective: No auth)").to_string()
                 }
-                other => format!("Effective inherited auth: {}", other.type_label()),
+                other => crate::i18n::tf("Effective inherited auth: {}", &[&(other.type_label())]),
             };
             ui.label(
                 RichText::new(label)
@@ -463,9 +469,9 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             code_editor(ui, text, "Request body", 12);
             ui.add_space(4.0);
             ui.label(
-                RichText::new(format!(
-                    "Sent as {}. {{{{variables}}}} resolve before sending.",
-                    lang.content_type()
+                RichText::new(crate::i18n::tf(
+                    "Sent as {}. {{variables}} resolve before sending.",
+                    &[&(lang.content_type())],
                 ))
                 .size(11.5)
                 .color(crate::theme::text_faint()),

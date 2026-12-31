@@ -837,7 +837,10 @@ impl ApiForge {
             HitKind::Environment => {
                 self.store.active_env = Some(hit.title.clone());
                 self.touch();
-                self.toast(format!("Environment: {}", hit.title), ToastKind::Info);
+                self.toast(
+                    crate::i18n::tf("Environment: {}", &[&(hit.title)]),
+                    ToastKind::Info,
+                );
             }
             HitKind::Tab => {}
         }
@@ -984,7 +987,10 @@ impl ApiForge {
         match apiforge::auth::auto_refresh_oauth2(&mut eff_auth, &bag, &self.store.settings) {
             Ok(true) => self.store_refreshed_oauth(idx, &eff_auth),
             Ok(false) => {}
-            Err(e) => self.toast(format!("OAuth2 auto-refresh failed: {e}"), ToastKind::Warn),
+            Err(e) => self.toast(
+                crate::i18n::tf("OAuth2 auto-refresh failed: {}", &[&(e)]),
+                ToastKind::Warn,
+            ),
         }
         let cookies = self.store.cookies.clone();
         let input = RunInput {
@@ -1239,7 +1245,7 @@ impl ApiForge {
             .find_request(&col_id, &req_id)
             .map(|r| r.examples.len() + 1)
             .unwrap_or(1);
-        let name = format!("Example {n}");
+        let name = crate::i18n::tf("Example {}", &[&(n)]);
         if let Some(req) = self.store.find_request_mut(&col_id, &req_id) {
             let spec = req.spec.clone();
             req.examples.push(Example::new(
@@ -1256,7 +1262,7 @@ impl ApiForge {
             ));
         }
         self.touch();
-        self.toast(format!("Saved {name}"), ToastKind::Ok);
+        self.toast(crate::i18n::tf("Saved {}", &[&(name)]), ToastKind::Ok);
     }
 
     // ---- async polling ----------------------------------------------------------
@@ -1319,8 +1325,10 @@ impl ApiForge {
                     self.runner.rx = None;
                     self.runner.stop.store(false, Ordering::Relaxed);
                     let passed = self.runner.results.iter().filter(|r| r.passed()).count();
-                    self.runner.status =
-                        format!("Finished · {}/{} passed", passed, self.runner.results.len());
+                    self.runner.status = crate::i18n::tf(
+                        "Finished · {}/{} passed",
+                        &[&(passed), &(self.runner.results.len())],
+                    );
                     self.touch();
                 }
             }
@@ -1360,13 +1368,15 @@ impl ApiForge {
                         if let Some(m) = self.store.monitors.iter().find(|m| m.id == mid) {
                             let notify = m.notify_desktop;
                             let _ = apiforge::monitor_report::dispatch_alert(m, &run, notify);
-                            let msg = format!(
+                            let msg = crate::i18n::tf(
                                 "Monitor failed: {} ({}/{} passed, {} {})",
-                                m.name,
-                                run.passed,
-                                run.total,
-                                run.errors,
-                                if run.errors == 1 { "error" } else { "errors" }
+                                &[
+                                    &(m.name),
+                                    &(run.passed),
+                                    &(run.total),
+                                    &(run.errors),
+                                    &(if run.errors == 1 { "error" } else { "errors" }),
+                                ],
                             );
                             self.toast(msg, ToastKind::Err);
                         }
@@ -1432,7 +1442,8 @@ impl ApiForge {
                     }
                 },
                 Err(e) => {
-                    self.runner.data_error = Some(format!("Could not read data file: {e}"));
+                    self.runner.data_error =
+                        Some(crate::i18n::tf("Could not read data file: {}", &[&(e)]));
                     return;
                 }
             }
@@ -1461,14 +1472,16 @@ impl ApiForge {
         self.runner.results.clear();
         self.runner.running = true;
         self.runner.done = false;
-        self.runner.status = format!(
+        self.runner.status = crate::i18n::tf(
             "Running · {} iteration(s){}",
-            self.runner.iterations.max(1),
-            if self.runner.delay_ms > 0 {
-                format!(" · {} ms delay", self.runner.delay_ms)
-            } else {
-                String::new()
-            }
+            &[
+                &(self.runner.iterations.max(1)),
+                &(if self.runner.delay_ms > 0 {
+                    crate::i18n::tf(" · {} ms delay", &[&(self.runner.delay_ms)])
+                } else {
+                    String::new()
+                }),
+            ],
         );
     }
 
@@ -1522,7 +1535,10 @@ impl ApiForge {
                 let base = srv.base_url();
                 self.mock.error = None;
                 self.mock.server = Some(srv);
-                self.toast(format!("Mock server running at {base}"), ToastKind::Ok);
+                self.toast(
+                    crate::i18n::tf("Mock server running at {}", &[&(base)]),
+                    ToastKind::Ok,
+                );
             }
             Err(e) => self.mock.error = Some(e),
         }
@@ -1532,7 +1548,10 @@ impl ApiForge {
         if let Some(mut s) = self.mock.server.take() {
             let base = s.base_url();
             s.stop();
-            self.toast(format!("Mock server stopped ({base})"), ToastKind::Info);
+            self.toast(
+                crate::i18n::tf("Mock server stopped ({})", &[&(base)]),
+                ToastKind::Info,
+            );
         }
     }
 
@@ -1550,7 +1569,10 @@ impl ApiForge {
                 self.proxy.port = h.port.to_string();
                 self.proxy.handle = Some(h);
                 self.proxy.error = None;
-                self.toast(format!("Proxy interceptor running at {url}"), ToastKind::Ok);
+                self.toast(
+                    crate::i18n::tf("Proxy interceptor running at {}", &[&(url)]),
+                    ToastKind::Ok,
+                );
             }
             Err(e) => self.proxy.error = Some(e),
         }
@@ -1561,7 +1583,7 @@ impl ApiForge {
             let url = h.url();
             h.stop();
             self.toast(
-                format!("Proxy interceptor stopped ({url})"),
+                crate::i18n::tf("Proxy interceptor stopped ({})", &[&(url)]),
                 ToastKind::Info,
             );
         }
@@ -2043,7 +2065,8 @@ impl ApiForge {
                                 &(self
                                     .store
                                     .active_env
-                                    .clone()
+                                    .as_deref()
+                                    .map(|n| crate::i18n::tn(n).to_string())
                                     .unwrap_or_else(|| crate::i18n::t("No environment").into())),
                                 &(count),
                             ],
@@ -2086,7 +2109,7 @@ impl ApiForge {
                                 }
                             })
                             .response
-                            .on_hover_text(format!("Recent responses: {summary}"));
+                            .on_hover_text(crate::i18n::tf("Recent responses: {}", &[&(summary)]));
                         }
                     });
                 });
@@ -2121,7 +2144,7 @@ impl ApiForge {
                 );
             }
             ui.add_space(4.0);
-            let ws_name = self.active_workspace_name();
+            let ws_name = crate::i18n::tn(&self.active_workspace_name()).to_string();
             egui::ComboBox::from_id_salt("top-workspace")
                 .selected_text(
                     RichText::new(format!("◈ {}", truncate_str(&ws_name, 18)))
@@ -2132,7 +2155,7 @@ impl ApiForge {
                 .show_ui(ui, |ui| {
                     let items = self.workspaces.clone();
                     for w in &items {
-                        if ui.selectable_label(w.id == self.active_ws, &w.name).clicked()
+                        if ui.selectable_label(w.id == self.active_ws, crate::i18n::tn(&w.name)).clicked()
                             && w.id != self.active_ws
                         {
                             self.switch_workspace(&w.id);
@@ -2173,9 +2196,7 @@ impl ApiForge {
                         let name = self.active_workspace_name();
                         self.modal = Some(Modal::Confirm {
                             title: "Delete workspace?".into(),
-                            message: format!(
-                                "\"{name}\" and its collections, environments and history will be removed."
-                            ),
+                            message: crate::i18n::tf("\"{}\" and its collections, environments and history will be removed.", &[&(name)]),
                             action: ConfirmAction::DeleteWorkspace(id),
                         });
                     }
@@ -2185,7 +2206,7 @@ impl ApiForge {
             // Environment selector
             let active_label = match &self.store.active_env {
                 Some(n) => truncate_str(n, 22),
-                None => "No environment".to_string(),
+                None => crate::i18n::t("No environment").to_string(),
             };
             egui::ComboBox::from_id_salt("top-env")
                 .selected_text(
@@ -2200,7 +2221,7 @@ impl ApiForge {
                 .width(if compact_bar { 128.0 } else { 178.0 })
                 .show_ui(ui, |ui| {
                     if ui
-                        .selectable_label(self.store.active_env.is_none(), "No environment")
+                        .selectable_label(self.store.active_env.is_none(), crate::i18n::t("No environment"))
                         .clicked()
                     {
                         self.store.active_env = None;
@@ -2214,7 +2235,7 @@ impl ApiForge {
                         .collect();
                     for n in names {
                         let is_sel = self.store.active_env.as_deref() == Some(n.as_str());
-                        if ui.selectable_label(is_sel, &n).clicked() {
+                        if ui.selectable_label(is_sel, crate::i18n::tn(&n)).clicked() {
                             self.store.active_env = Some(n);
                             self.touch();
                         }
@@ -2541,7 +2562,7 @@ impl ApiForge {
                         let resp = ui.add(
                             egui::Button::new(
                                 RichText::new(if pinned {
-                                    format!("PIN · {}  {}", method.as_str(), title)
+                                    crate::i18n::tf("PIN · {}  {}", &[&(method.as_str()), &(title)])
                                 } else {
                                     format!("{}  {}", method.as_str(), title)
                                 })
@@ -2676,7 +2697,7 @@ impl ApiForge {
         ) {
             Ok(p) => p,
             Err(e) => {
-                self.toast(format!("SSE: {e}"), ToastKind::Err);
+                self.toast(crate::i18n::tf("SSE: {}", &[&(e)]), ToastKind::Err);
                 return;
             }
         };
@@ -2754,9 +2775,9 @@ impl ApiForge {
                 let outcome: Result<graphql::GqlSchema, String> =
                     serde_json::from_str::<serde_json::Value>(&body)
                         .map_err(|e| {
-                            format!(
-                                "Response (HTTP {}) is not JSON, so introspection failed: {e}",
-                                resp.status
+                            crate::i18n::tf(
+                                "Response (HTTP {}) is not JSON, so introspection failed: {}",
+                                &[&(resp.status), &(e)],
                             )
                         })
                         .and_then(|v| graphql::parse_introspection(&v));
@@ -2827,10 +2848,12 @@ impl ApiForge {
         }
         self.modal = None;
         self.toast(
-            format!(
+            crate::i18n::tf(
                 "Inserted {} {}",
-                if is_mutation { "mutation" } else { "query" },
-                field_name
+                &[
+                    &(if is_mutation { "mutation" } else { "query" }),
+                    &(field_name),
+                ],
             ),
             ToastKind::Ok,
         );
@@ -2891,7 +2914,7 @@ impl ApiForge {
         self.touch();
         self.refresh_golden_diff(idx);
         self.toast(
-            format!("Golden saved: HTTP {status}, {bytes} bytes"),
+            crate::i18n::tf("Golden saved: HTTP {}, {} bytes", &[&(status), &(bytes)]),
             ToastKind::Ok,
         );
     }
@@ -2917,7 +2940,7 @@ impl ApiForge {
         } else {
             resp.body_text()
         };
-        let title = format!("Golden diff: {}", tab.spec.display_name());
+        let title = crate::i18n::tf("Golden diff: {}", &[&(tab.spec.display_name())]);
         let diff = apiforge::golden::compare(&golden, resp.status, &body);
         let text = diff.to_text();
         let matched = diff.is_match();
@@ -3003,6 +3026,7 @@ impl ApiForge {
 }
 
 fn truncate_str(s: &str, max: usize) -> String {
+    let s = crate::i18n::tn(s);
     if s.chars().count() <= max {
         s.to_string()
     } else if max == 0 {

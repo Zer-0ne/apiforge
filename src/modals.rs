@@ -251,7 +251,7 @@ impl ApiForge {
                     let mut submit = false;
                     let mut cancel = false;
                     ui.label(
-                        RichText::new(format!("In collection: {col_name}"))
+                        RichText::new(crate::i18n::tf("In collection: {}", &[&(col_name)]))
                             .size(11.5)
                             .color(crate::theme::text_faint()),
                     );
@@ -476,7 +476,7 @@ impl ApiForge {
                         if m.variables.is_empty() {
                             m.variables.push(Kv::blank());
                         }
-                        kv_editor(ui, &mut m.variables, "name", "value", true);
+                        kv_editor(ui, &mut m.variables, crate::i18n::t("name"), crate::i18n::t("value"), true);
                         ui.add_space(12.0);
                         row_label(ui, crate::i18n::t("PRE-REQUEST SCRIPT (runs before every request in this scope)"));
                         ui.add_space(4.0);
@@ -1140,7 +1140,7 @@ impl ApiForge {
                                     }
                                     for (name, is_dir) in entries {
                                         let label = if is_dir {
-                                            format!("[dir]  {name}")
+                                            crate::i18n::tf("[dir]  {}", &[&(name)])
                                         } else if apiforge::files::is_pem_like(&name) {
                                             format!("[pem]  {name}")
                                         } else {
@@ -1178,7 +1178,7 @@ impl ApiForge {
                         dir = p;
                         error = None;
                     } else {
-                        error = Some(format!("Not a directory: {p}"));
+                        error = Some(crate::i18n::tf("Not a directory: {}", &[&(p)]));
                     }
                     self.modal = Some(Modal::FilePicker {
                         target,
@@ -1281,7 +1281,7 @@ impl ApiForge {
                             RichText::new(if vault_exists {
                                 "Vault is locked. Enter the passphrase and choose Unlock."
                             } else {
-                                "No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault."
+                                crate::i18n::t("No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault.")
                             })
                             .size(11.5)
                             .color(crate::theme::text_dim()),
@@ -1369,9 +1369,9 @@ impl ApiForge {
                             unlocked = true;
                             text = apiforge::vault::entries_to_text(&self.store.vault);
                             error = None;
-                            message = Some(format!(
-                                "Unlocked {} secret(s). Close this window and use {{{{vault:NAME}}}}",
-                                self.store.vault.len()
+                            message = Some(crate::i18n::tf(
+                                "Unlocked {} secret(s). Close this window and use {{vault:NAME}}",
+                                &[&(self.store.vault.len())],
                             ));
                             self.touch();
                         }
@@ -1395,14 +1395,14 @@ impl ApiForge {
                                     unlocked = true;
                                     error = None;
                                     message = Some(if do_create {
-                                        format!(
+                                        crate::i18n::tf(
                                             "Vault created with {} secret(s) and unlocked",
-                                            self.store.vault.len()
+                                            &[&(self.store.vault.len())],
                                         )
                                     } else {
-                                        format!(
+                                        crate::i18n::tf(
                                             "Vault saved ({} secret(s))",
-                                            self.store.vault.len()
+                                            &[&(self.store.vault.len())],
                                         )
                                     });
                                     self.touch();
@@ -1540,7 +1540,9 @@ impl ApiForge {
                     let r = text_input(
                         ui,
                         &mut query,
-                        "Search requests, folders, collections, environments, history…",
+                        crate::i18n::t(
+                            "Search requests, folders, collections, environments, history…",
+                        ),
                         false,
                         Some(ui.available_width()),
                     );
@@ -1567,7 +1569,11 @@ impl ApiForge {
                         let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
                         for (i, h) in hits.iter().enumerate() {
                             let is_sel = i == selected.min(hits.len().saturating_sub(1));
-                            let head = format!("[{}]  {}", h.kind.badge(), h.title);
+                            let head = format!(
+                                "[{}]  {}",
+                                crate::i18n::td(h.kind.badge()),
+                                crate::i18n::tn(&h.title)
+                            );
                             let resp = ui.add(
                                 egui::Button::new(RichText::new(head).size(12.5).color(
                                     if is_sel {
@@ -1585,7 +1591,7 @@ impl ApiForge {
                                 .min_size(egui::vec2(ui.available_width(), 24.0)),
                             );
                             ui.label(
-                                RichText::new(h.subtitle.as_str())
+                                RichText::new(crate::i18n::subtitle(&h.subtitle))
                                     .size(10.5)
                                     .color(crate::theme::text_faint()),
                             );
@@ -1711,12 +1717,12 @@ impl ApiForge {
                             }
                             self.touch();
                             self.toast(
-                                format!("Flow \"{}\" saved to workspace", flow.name),
+                                crate::i18n::tf("Flow \"{}\" saved to workspace", &[&(flow.name)]),
                                 ToastKind::Ok,
                             );
                             error = None;
                         }
-                        Err(e) => error = Some(format!("Invalid flow JSON: {e}")),
+                        Err(e) => error = Some(crate::i18n::tf("Invalid flow JSON: {}", &[&(e)])),
                     }
                 }
                 if close || closed {
@@ -2248,16 +2254,17 @@ impl ApiForge {
                         ui.add_space(8.0);
                         let port_hint = self.proxy.port.trim().to_string();
                         ui.label(
-                        RichText::new(format!(
-                            "Set Settings → Proxy URL to http://127.0.0.1:{port_hint} to route ApiForge requests through this interceptor"
-                        ))
+                        RichText::new(crate::i18n::tf("Set Settings → Proxy URL to http://127.0.0.1:{} to route ApiForge requests through this interceptor", &[&(port_hint)]))
                         .size(11.0)
                         .color(crate::theme::text_faint()),
                     );
                         ui.add_space(12.0);
 
                         ui.horizontal(|ui| {
-                            row_label(ui, &format!("CAPTURED REQUESTS ({})", entries.len()));
+                            row_label(
+                                ui,
+                                &crate::i18n::tf("CAPTURED REQUESTS ({})", &[&(entries.len())]),
+                            );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if ghost_button(ui, crate::i18n::t("Clear"), !entries.is_empty())
                                     .clicked()
@@ -2310,15 +2317,17 @@ impl ApiForge {
                                 crate::theme::err()
                             };
                             ui.label(
-                                RichText::new(format!(
+                                RichText::new(crate::i18n::tf(
                                     "Last replay: {}/{} passed{}",
-                                    rep.passed,
-                                    rep.total,
-                                    if rep.failed > 0 {
-                                        format!(" ({} failed)", rep.failed)
-                                    } else {
-                                        String::new()
-                                    }
+                                    &[
+                                        &(rep.passed),
+                                        &(rep.total),
+                                        &(if rep.failed > 0 {
+                                            crate::i18n::tf(" ({} failed)", &[&(rep.failed)])
+                                        } else {
+                                            String::new()
+                                        }),
+                                    ],
                                 ))
                                 .size(11.0)
                                 .color(color),
@@ -2548,10 +2557,14 @@ impl ApiForge {
                             ToastKind::Warn,
                         );
                     } else {
-                        let mut name = format!("Captured requests ({})", entries.len());
+                        let mut name =
+                            crate::i18n::tf("Captured requests ({})", &[&(entries.len())]);
                         let mut n = 2usize;
                         while self.store.collections.iter().any(|c| c.name == name) {
-                            name = format!("Captured requests ({}) #{n}", entries.len());
+                            name = crate::i18n::tf(
+                                "Captured requests ({}) #{}",
+                                &[&(entries.len()), &(n)],
+                            );
                             n += 1;
                         }
                         let col = proxy::capture_to_collection(&entries, &name);
@@ -2559,13 +2572,17 @@ impl ApiForge {
                         self.store.collections.push(col);
                         self.touch();
                         self.toast(
-                            format!(
-                                "Imported {count} request(s) into collection \"{name}\"{}",
-                                if count == 0 {
-                                    " (CONNECT tunnels are not importable)"
-                                } else {
-                                    ""
-                                }
+                            crate::i18n::tf(
+                                "Imported {} request(s) into collection \"{}\"{}",
+                                &[
+                                    &(count),
+                                    &(name),
+                                    &(if count == 0 {
+                                        " (CONNECT tunnels are not importable)"
+                                    } else {
+                                        ""
+                                    }),
+                                ],
                             ),
                             if count > 0 {
                                 ToastKind::Ok
@@ -2648,25 +2665,25 @@ impl ApiForge {
                     row_label(
                         ui,
                         match kind {
-                            ImportKind::Postman => "POSTMAN COLLECTION JSON",
-                            ImportKind::Curl => "cURL COMMAND",
-                            ImportKind::OpenApi => "OPENAPI 3 / SWAGGER 2 DOCUMENT",
-                            ImportKind::Environment => "POSTMAN ENVIRONMENT JSON",
-                            ImportKind::Har => "HAR 1.2 FILE JSON",
-                            ImportKind::Insomnia => "INSOMNIA EXPORT (JSON / YAML)",
-                            ImportKind::HttpFile => ".HTTP / .REST DOCUMENT",
-                            ImportKind::Bru => "BRUNO .BRU REQUEST",
-                            ImportKind::EnvFile => ".ENV FILE",
+                            ImportKind::Postman => crate::i18n::t("POSTMAN COLLECTION JSON"),
+                            ImportKind::Curl => crate::i18n::t("cURL COMMAND"),
+                            ImportKind::OpenApi => crate::i18n::t("OPENAPI 3 / SWAGGER 2 DOCUMENT"),
+                            ImportKind::Environment => crate::i18n::t("POSTMAN ENVIRONMENT JSON"),
+                            ImportKind::Har => crate::i18n::t("HAR 1.2 FILE JSON"),
+                            ImportKind::Insomnia => crate::i18n::t("INSOMNIA EXPORT (JSON / YAML)"),
+                            ImportKind::HttpFile => crate::i18n::t(".HTTP / .REST DOCUMENT"),
+                            ImportKind::Bru => crate::i18n::t("BRUNO .BRU REQUEST"),
+                            ImportKind::EnvFile => crate::i18n::t(".ENV FILE"),
                         },
                     );
                     ui.add_space(4.0);
                     let hint = match kind {
-                            ImportKind::Postman => "Paste a Postman Collection export (v2.1, or legacy v1 JSON).",
+                            ImportKind::Postman => crate::i18n::t("Paste a Postman Collection export (v2.1, or legacy v1 JSON)."),
                             ImportKind::Curl => "curl 'https://api.test/users' -H 'Authorization: Bearer ...' -d '{\"name\":\"x\"}'",
-                            ImportKind::OpenApi => "Paste OpenAPI 3 or Swagger 2 JSON/YAML: info, servers/host, paths, components/definitions. Each operation becomes a request under {{base_url}}.",
-                            ImportKind::Environment => "Paste a Postman environment export (values: [{key,value,enabled}]).",
-                            ImportKind::Insomnia => "Paste an Insomnia export (Preferences → Data → Export: JSON v3/v4 or YAML v5). Folders, requests, headers, params, bodies, auth and sub-environments are imported.",
-                            ImportKind::Har => "Paste the contents of a .har file (devtools → Network → Save all as HAR): log.entries[].request.",
+                            ImportKind::OpenApi => crate::i18n::t("Paste OpenAPI 3 or Swagger 2 JSON/YAML: info, servers/host, paths, components/definitions. Each operation becomes a request under {{base_url}}."),
+                            ImportKind::Environment => crate::i18n::t("Paste a Postman environment export (values: [{key,value,enabled}])."),
+                            ImportKind::Insomnia => crate::i18n::t("Paste an Insomnia export (Preferences → Data → Export: JSON v3/v4 or YAML v5). Folders, requests, headers, params, bodies, auth and sub-environments are imported."),
+                            ImportKind::Har => crate::i18n::t("Paste the contents of a .har file (devtools → Network → Save all as HAR): log.entries[].request."),
                             ImportKind::HttpFile => "### Request name\nPOST https://api.test/users\nContent-Type: application/json\n\n{\"name\":\"Ada\"}",
                             ImportKind::Bru => "meta {\n  name: Create charge\n}\n\npost {\n  url: https://api.test/charges\n  body: json\n}\n\nbody:json {\n  {\"amount\": 500}\n}",
                             ImportKind::EnvFile => "BASE_URL=https://api.test\nAPI_KEY=sk_live_123\n# comments and quotes are supported",
@@ -2848,11 +2865,13 @@ impl ApiForge {
                             let path = apiforge::http::unique_download_path("export", "json");
                             let saved = (|| -> Result<String, String> {
                                 if let Some(parent) = path.parent() {
-                                    std::fs::create_dir_all(parent)
-                                        .map_err(|e| format!("Could not create directory: {e}"))?;
+                                    std::fs::create_dir_all(parent).map_err(|e| {
+                                        crate::i18n::tf("Could not create directory: {}", &[&(e)])
+                                    })?;
                                 }
-                                std::fs::write(&path, text.as_bytes())
-                                    .map_err(|e| format!("Could not write file: {e}"))?;
+                                std::fs::write(&path, text.as_bytes()).map_err(|e| {
+                                    crate::i18n::tf("Could not write file: {}", &[&(e)])
+                                })?;
                                 Ok(path.to_string_lossy().into_owned())
                             })();
                             download_result = Some(saved);
@@ -2865,10 +2884,13 @@ impl ApiForge {
                 });
                 if let Some(result) = download_result {
                     match result {
-                        Ok(p) => self.toast(format!("Exported to {p}"), ToastKind::Ok),
-                        Err(e) => {
-                            self.toast(format!("Could not save export: {e}"), ToastKind::Warn)
+                        Ok(p) => {
+                            self.toast(crate::i18n::tf("Exported to {}", &[&(p)]), ToastKind::Ok)
                         }
+                        Err(e) => self.toast(
+                            crate::i18n::tf("Could not save export: {}", &[&(e)]),
+                            ToastKind::Warn,
+                        ),
                     }
                 }
                 if !closed && !res {
@@ -2924,7 +2946,7 @@ impl ApiForge {
                                     code_editor(ui, &mut display, "", 16);
                                 });
                             ui.add_space(8.0);
-                            ui.label(RichText::new(format!("Snippet from tab #{} using the current URL, headers, auth and body (variables resolved with the active environment).", tab_idx + 1)).size(11.0).color(crate::theme::text_faint()));
+                            ui.label(RichText::new(crate::i18n::tf("Snippet from tab #{} using the current URL, headers, auth and body (variables resolved with the active environment).", &[&(tab_idx + 1)])).size(11.0).color(crate::theme::text_faint()));
                         }
                         close
                     },
@@ -3028,7 +3050,7 @@ impl ApiForge {
                 let Some(req) = req_snapshot else {
                     return;
                 };
-                let title = format!("Examples · {}", req.spec.display_name());
+                let title = crate::i18n::tf("Examples · {}", &[&(req.spec.display_name())]);
                 let (res, closed) = modal_window(ctx, &title, 700.0, |ui| {
                     let mut close = false;
                     let mut delete: Option<String> = None;
@@ -3073,9 +3095,9 @@ impl ApiForge {
                         _ => {
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(format!(
+                                    RichText::new(crate::i18n::tf(
                                         "{} example(s) saved with this request",
-                                        req.examples.len()
+                                        &[&(req.examples.len())],
                                     ))
                                     .size(12.0)
                                     .color(crate::theme::text_dim()),
@@ -3172,7 +3194,7 @@ impl ApiForge {
                 let mut clear = false;
                 let (res, closed) = modal_window(ctx, crate::i18n::t("Cookies"), 720.0, |ui| {
                     let close = false;
-                    ui.label(RichText::new(format!("{} stored cookie(s). Sent automatically based on domain, path, secure flag and expiry.", self.store.cookies.len())).size(12.0).color(crate::theme::text_dim()));
+                    ui.label(RichText::new(crate::i18n::tf("{} stored cookie(s). Sent automatically based on domain, path, secure flag and expiry.", &[&(self.store.cookies.len())])).size(12.0).color(crate::theme::text_dim()));
                     ui.add_space(8.0);
                     if self.store.cookies.is_empty() {
                         ui.label(
@@ -3303,13 +3325,16 @@ impl ApiForge {
                             status: st,
                             content_type,
                         } => {
-                            status = format!(
-                                "Connected · HTTP {st}{}",
-                                if content_type.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!(" · {content_type}")
-                                }
+                            status = crate::i18n::tf(
+                                "Connected · HTTP {}{}",
+                                &[
+                                    &(st),
+                                    &(if content_type.is_empty() {
+                                        String::new()
+                                    } else {
+                                        format!(" · {content_type}")
+                                    }),
+                                ],
                             );
                         }
                         apiforge::sse::SseEvent::Message { event, id, data } => {
@@ -3403,7 +3428,7 @@ impl ApiForge {
                         }));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
-                                RichText::new(format!("{} events", events.len()))
+                                RichText::new(crate::i18n::tf("{} events", &[&(events.len())]))
                                     .size(11.0)
                                     .color(crate::theme::text_faint()),
                             );
@@ -3639,9 +3664,9 @@ impl ApiForge {
                         Ok(c) => {
                             log.push((
                                 "sys".into(),
-                                format!(
+                                crate::i18n::tf(
                                     "WebSocket open → waiting for Engine.IO handshake ({})",
-                                    apiforge::socketio::engine_url(&url)
+                                    &[&(apiforge::socketio::engine_url(&url))],
                                 ),
                             ));
                             client = Some(c);
@@ -3717,7 +3742,10 @@ impl ApiForge {
                                         log.push(("recv".into(), format!("{topic}  ←  {payload}")));
                                     }
                                     apiforge::mqtt::MqttEvent::SubAck(rc) => {
-                                        log.push(("sys".into(), format!("SUBACK (qos code {rc})")));
+                                        log.push((
+                                            "sys".into(),
+                                            crate::i18n::tf("SUBACK (qos code {})", &[&(rc)]),
+                                        ));
                                     }
                                     apiforge::mqtt::MqttEvent::ConnAck(_) => {}
                                     apiforge::mqtt::MqttEvent::Ping => {
@@ -3729,13 +3757,16 @@ impl ApiForge {
                                     apiforge::mqtt::MqttEvent::PubRec(pid) => {
                                         log.push((
                                             "sys".into(),
-                                            format!("PUBREC {pid} → PUBREL sent"),
+                                            crate::i18n::tf("PUBREC {} → PUBREL sent", &[&(pid)]),
                                         ));
                                     }
                                     apiforge::mqtt::MqttEvent::PubComp(pid) => {
                                         log.push((
                                             "sys".into(),
-                                            format!("PUBCOMP {pid} · QoS 2 delivered"),
+                                            crate::i18n::tf(
+                                                "PUBCOMP {} · QoS 2 delivered",
+                                                &[&(pid)],
+                                            ),
                                         ));
                                     }
                                     _ => {}
@@ -3957,7 +3988,10 @@ impl ApiForge {
                     };
                     match apiforge::mqtt::MqttClient::connect(&host, p, &opts) {
                         Ok(c) => {
-                            log.push(("sys".into(), format!("Connected to {}:{p}", host.trim())));
+                            log.push((
+                                "sys".into(),
+                                crate::i18n::tf("Connected to {}:{}", &[&(host.trim()), &(p)]),
+                            ));
                             client = Some(c);
                             connected = true;
                             error = None;
@@ -3980,9 +4014,10 @@ impl ApiForge {
                                 0
                             },
                         ) {
-                            Ok(()) => {
-                                log.push(("sys".into(), format!("SUBSCRIBE {}", sub_topic.trim())))
-                            }
+                            Ok(()) => log.push((
+                                "sys".into(),
+                                crate::i18n::tf("SUBSCRIBE {}", &[&(sub_topic.trim())]),
+                            )),
                             Err(e) => error = Some(e),
                         }
                     }
@@ -4150,7 +4185,7 @@ impl ApiForge {
                                     if op.input_message.is_empty() {
                                         String::new()
                                     } else {
-                                        format!(" · input {}", op.input_message)
+                                        crate::i18n::tf(" · input {}", &[&(op.input_message)])
                                     }
                                 ))
                                 .size(11.0)
@@ -4232,7 +4267,7 @@ impl ApiForge {
                             }
                             if let Some(env) = &envelope {
                                 ui.label(
-                                    RichText::new(format!("{} chars", env.len()))
+                                    RichText::new(crate::i18n::tf("{} chars", &[&(env.len())]))
                                         .size(11.0)
                                         .color(crate::theme::text_faint()),
                                 );
@@ -4342,9 +4377,12 @@ impl ApiForge {
                         if !resp.attachments.is_empty() {
                             ui.add_space(6.0);
                             ui.label(
-                                RichText::new(format!("ATTACHMENTS ({})", resp.attachments.len()))
-                                    .font(FontId::new(10.5, semibold_family()))
-                                    .color(crate::theme::text_faint()),
+                                RichText::new(crate::i18n::tf(
+                                    "ATTACHMENTS ({})",
+                                    &[&(resp.attachments.len())],
+                                ))
+                                .font(FontId::new(10.5, semibold_family()))
+                                .color(crate::theme::text_faint()),
                             );
                             for (i, att) in resp.attachments.iter().enumerate() {
                                 ui.horizontal(|ui| {
@@ -4416,8 +4454,12 @@ impl ApiForge {
                             &att.bytes,
                             Some(&att.content_type),
                         ) {
-                            Ok(p) => saved_note = Some(format!("Saved to {}", p.display())),
-                            Err(e) => call_error = Some(format!("Save failed: {e}")),
+                            Ok(p) => {
+                                saved_note = Some(crate::i18n::tf("Saved to {}", &[&(p.display())]))
+                            }
+                            Err(e) => {
+                                call_error = Some(crate::i18n::tf("Save failed: {}", &[&(e)]))
+                            }
                         }
                     }
                 }
@@ -4679,7 +4721,7 @@ impl ApiForge {
                             }));
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
-                                    RichText::new(format!("{} events", log.len()))
+                                    RichText::new(crate::i18n::tf("{} events", &[&(log.len())]))
                                         .size(11.0)
                                         .color(crate::theme::text_faint()),
                                 );
@@ -4878,11 +4920,13 @@ impl ApiForge {
                         ui.horizontal(|ui| {
                             section_label(ui, crate::i18n::t("METHODS"));
                             ui.label(
-                                RichText::new(format!(
+                                RichText::new(crate::i18n::tf(
                                     "{} services · {} methods · schema from {}",
-                                    sch.services.len(),
-                                    sch.methods.len(),
-                                    truncate_modal(&sch.target, 40)
+                                    &[
+                                        &(sch.services.len()),
+                                        &(sch.methods.len()),
+                                        &(truncate_modal(&sch.target, 40)),
+                                    ],
                                 ))
                                 .size(11.0)
                                 .color(crate::theme::text_faint()),
@@ -4929,14 +4973,14 @@ impl ApiForge {
                         if let Some(m) = sch.methods.get(selected) {
                             if m.client_streaming {
                                 ui.label(
-                                    RichText::new(format!("{} is a {} method. Send a JSON array of request messages (one per element). Responses are listed as replies.", m.name, m.kind_label()))
+                                    RichText::new(crate::i18n::tf("{} is a {} method. Send a JSON array of request messages (one per element). Responses are listed as replies.", &[&(m.name), &(m.kind_label())]))
                                         .size(11.0)
                                         .color(crate::theme::warn()),
                                 );
                                 ui.add_space(4.0);
                             } else if m.server_streaming {
                                 ui.label(
-                                    RichText::new(format!("{} is a {} method. Send one JSON request message and all streamed replies are collected.", m.name, m.kind_label()))
+                                    RichText::new(crate::i18n::tf("{} is a {} method. Send one JSON request message and all streamed replies are collected.", &[&(m.name), &(m.kind_label())]))
                                         .size(11.0)
                                         .color(crate::theme::text_faint()),
                                 );
@@ -5000,9 +5044,12 @@ impl ApiForge {
                                     .show(ui, |ui| {
                                         ui.set_width(ui.available_width());
                                         ui.label(
-                                            RichText::new(format!("Call failed: {e}"))
-                                                .size(12.0)
-                                                .color(crate::theme::err()),
+                                            RichText::new(crate::i18n::tf(
+                                                "Call failed: {}",
+                                                &[&(e)],
+                                            ))
+                                            .size(12.0)
+                                            .color(crate::theme::err()),
                                         );
                                     });
                             }
@@ -5201,11 +5248,13 @@ impl ApiForge {
                                 }
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     ui.label(
-                                        RichText::new(format!(
+                                        RichText::new(crate::i18n::tf(
                                             "{} queries · {} mutations · {} types",
-                                            s.queries.len(),
-                                            s.mutations.len(),
-                                            s.kinds.len()
+                                            &[
+                                                &(s.queries.len()),
+                                                &(s.mutations.len()),
+                                                &(s.kinds.len()),
+                                            ],
                                         ))
                                         .size(11.0)
                                         .color(crate::theme::text_faint()),
@@ -5419,10 +5468,9 @@ impl ApiForge {
                                 ui.ctx().copy_text(export_json.clone());
                             }
                             ui.label(
-                                RichText::new(format!(
+                                RichText::new(crate::i18n::tf(
                                     "{} chars link · {} chars JSON",
-                                    share_link.len(),
-                                    export_json.len()
+                                    &[&(share_link.len()), &(export_json.len())],
                                 ))
                                 .size(11.0)
                                 .color(crate::theme::text_faint()),
@@ -5603,15 +5651,17 @@ impl ApiForge {
                         Ok(link) => {
                             let (event_id, published_relays) =
                                 apiforge::nostr::parse_share_link(&link).unwrap_or_default();
-                            nostr_msg = format!(
+                            nostr_msg = crate::i18n::tf(
                                 "Published{} · {} relay(s) accepted · event {}",
-                                if encrypt_to.trim().is_empty() {
-                                    ""
-                                } else {
-                                    " (NIP-44 encrypted)"
-                                },
-                                published_relays.len(),
-                                event_id
+                                &[
+                                    &(if encrypt_to.trim().is_empty() {
+                                        ""
+                                    } else {
+                                        " (NIP-44 encrypted)"
+                                    }),
+                                    &(published_relays.len()),
+                                    &(event_id),
+                                ],
                             );
                             nostr_link = link;
                             delete_armed = false;
@@ -5628,7 +5678,7 @@ impl ApiForge {
                         Err(e) => {
                             nostr_link.clear();
                             delete_armed = false;
-                            nostr_msg = format!("Publish failed: {e}");
+                            nostr_msg = crate::i18n::tf("Publish failed: {}", &[&(e)]);
                         }
                     }
                 }
@@ -5636,7 +5686,7 @@ impl ApiForge {
                     if !delete_armed {
                         delete_armed = true;
                         nostr_msg =
-                            "Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request."
+                            crate::i18n::t("Click 'Confirm delete from Nostr' again to publish a NIP-09 deletion request.")
                                 .into();
                     } else {
                         delete_armed = false;
@@ -5644,9 +5694,7 @@ impl ApiForge {
                             Ok((event_id, _)) => {
                                 match self.delete_workspace_from_nostr(&relays, &event_id) {
                                     Ok(n) => {
-                                        nostr_msg = format!(
-                                            "Deletion request published · {n} relay(s) accepted · event {event_id}"
-                                        );
+                                        nostr_msg = crate::i18n::tf("Deletion request published · {} relay(s) accepted · event {}", &[&(n), &(event_id)]);
                                         nostr_link.clear();
                                         self.toast(
                                             crate::i18n::t("Nostr deletion request published"),
@@ -5654,7 +5702,7 @@ impl ApiForge {
                                         );
                                     }
                                     Err(e) => {
-                                        nostr_msg = format!("Delete failed: {e}");
+                                        nostr_msg = crate::i18n::tf("Delete failed: {}", &[&(e)]);
                                         self.toast(
                                             crate::i18n::t("Nostr deletion request failed"),
                                             ToastKind::Err,
@@ -5663,7 +5711,7 @@ impl ApiForge {
                                 }
                             }
                             Err(e) => {
-                                nostr_msg = format!("Delete failed: {e}");
+                                nostr_msg = crate::i18n::tf("Delete failed: {}", &[&(e)]);
                             }
                         }
                     }
@@ -5672,7 +5720,10 @@ impl ApiForge {
                     match self.import_workspace_bundle(&import_text) {
                         Ok(name) => {
                             imported = true;
-                            self.toast(format!("Workspace \"{name}\" imported"), ToastKind::Ok);
+                            self.toast(
+                                crate::i18n::tf("Workspace \"{}\" imported", &[&(name)]),
+                                ToastKind::Ok,
+                            );
                         }
                         Err(e) => error = Some(e),
                     }
@@ -5830,7 +5881,7 @@ impl ApiForge {
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new(format!("Status: {}", self.ws.status))
+                RichText::new(crate::i18n::tf("Status: {}", &[&(self.ws.status)]))
                     .size(11.5)
                     .color(if self.ws.connected {
                         crate::theme::ok()
@@ -5994,7 +6045,7 @@ impl ApiForge {
                     match runner::parse_data(&txt) {
                         Ok(rows) => {
                             ui.add_space(4.0);
-                            ui.label(RichText::new(format!("{} data row(s) found. Each iteration uses row = iteration - 1 as {{column}} variables.", rows.len())).size(11.5).color(crate::theme::text_faint()));
+                            ui.label(RichText::new(crate::i18n::tf("{} data row(s) found. Each iteration uses row = iteration - 1 as {column} variables.", &[&(rows.len())])).size(11.5).color(crate::theme::text_faint()));
                         }
                         Err(e) => {
                             ui.add_space(4.0);
@@ -6030,10 +6081,22 @@ impl ApiForge {
             let failed = total.saturating_sub(passed);
             ui.horizontal(|ui| {
                 section_label(ui, crate::i18n::t("RESULTS"));
-                chip(ui, &format!("{total} requests"), crate::theme::text_dim());
-                chip(ui, &format!("{passed} passed"), crate::theme::ok());
+                chip(
+                    ui,
+                    &crate::i18n::tf("{} requests", &[&(total)]),
+                    crate::theme::text_dim(),
+                );
+                chip(
+                    ui,
+                    &crate::i18n::tf("{} passed", &[&(passed)]),
+                    crate::theme::ok(),
+                );
                 if failed > 0 {
-                    chip(ui, &format!("{failed} failed"), crate::theme::err());
+                    chip(
+                        ui,
+                        &crate::i18n::tf("{} failed", &[&(failed)]),
+                        crate::theme::err(),
+                    );
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if secondary_button(ui, crate::i18n::t("Copy JSON report"), true).clicked() {
@@ -6124,9 +6187,12 @@ impl ApiForge {
                                 }
                                 if !r.logs.is_empty() {
                                     ui.label(
-                                        RichText::new(format!("{} console line(s)", r.logs.len()))
-                                            .size(11.0)
-                                            .color(crate::theme::text_faint()),
+                                        RichText::new(crate::i18n::tf(
+                                            "{} console line(s)",
+                                            &[&(r.logs.len())],
+                                        ))
+                                        .size(11.0)
+                                        .color(crate::theme::text_faint()),
                                     );
                                 }
                             });
@@ -6196,7 +6262,7 @@ impl ApiForge {
                                         .font(FontId::new(12.5, semibold_family()))
                                         .color(crate::theme::text()),
                                 );
-                                chip(ui, &format!("every {}s", m.interval_secs.max(5)), crate::theme::text_dim());
+                                chip(ui, &crate::i18n::tf("every {}s", &[&(m.interval_secs.max(5))]), crate::theme::text_dim());
                                 ui.label(RichText::new(&col_name).size(11.5).color(crate::theme::text_faint()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ghost_button(ui, crate::i18n::t("Delete"), true).clicked() {
@@ -6205,13 +6271,7 @@ impl ApiForge {
                                     if let Some(last) = m.runs.first() {
                                         let ok = last.failed == 0 && last.errors == 0;
                                         ui.label(
-                                            RichText::new(format!(
-                                                "{}/{} passed · {} ms · {}",
-                                                last.passed,
-                                                last.total,
-                                                last.duration_ms,
-                                                crate::sidebar::fmt_ago(last.at)
-                                            ))
+                                            RichText::new(crate::i18n::tf("{}/{} passed · {} ms · {}", &[&(last.passed), &(last.total), &(last.duration_ms), &(crate::sidebar::fmt_ago(last.at))]))
                                             .size(11.5)
                                             .color(if ok { crate::theme::ok() } else { crate::theme::warn() }),
                                         );
@@ -6236,7 +6296,7 @@ impl ApiForge {
                                     .map(|r| format!("{}/{}", r.passed, r.total))
                                     .collect();
                                 ui.label(
-                                    RichText::new(format!("recent: {}", hist.join("  ·  ")))
+                                    RichText::new(crate::i18n::tf("recent: {}", &[&(hist.join("  ·  "))]))
                                         .size(11.0)
                                         .color(crate::theme::text_faint()),
                                 );
@@ -6249,14 +6309,7 @@ impl ApiForge {
                                 .unwrap_or(0);
                             if st.runs > 0 {
                                 ui.label(
-                                    RichText::new(format!(
-                                        "uptime {:.2}% · avg {:.0} ms · p95 {} ms · last {} ms · failing streak {}",
-                                        st.uptime_pct,
-                                        st.avg_latency_ms,
-                                        st.p95_latency_ms,
-                                        st.last_duration_ms,
-                                        st.consecutive_failures
-                                    ))
+                                    RichText::new(crate::i18n::tf("uptime {}% · avg {} ms · p95 {} ms · last {} ms · failing streak {}", &[&(format!("{:.2}", st.uptime_pct)), &(format!("{:.0}", st.avg_latency_ms)), &(st.p95_latency_ms), &(st.last_duration_ms), &(st.consecutive_failures)]))
                                     .size(11.0)
                                     .color(crate::theme::text_dim()),
                                 )
@@ -6410,18 +6463,24 @@ impl ApiForge {
                 self.store.collections.push(col);
                 self.touch();
                 self.toast(
-                    format!("Imported \"{name}\" · {n} request(s)"),
+                    crate::i18n::tf("Imported \"{}\" · {} request(s)", &[&(name), &(n)]),
                     ToastKind::Ok,
                 );
                 self.modal = None;
-                Ok(format!("Imported \"{name}\" with {n} request(s)"))
+                Ok(crate::i18n::tf(
+                    "Imported \"{}\" with {} request(s)",
+                    &[&(name), &(n)],
+                ))
             }
             ImportKind::Curl => {
                 let spec = import_export::import_curl(text)?;
                 let name = spec.display_name();
                 self.open_draft_tab(spec);
                 self.modal = None;
-                Ok(format!("Parsed cURL into a new tab: {name}"))
+                Ok(crate::i18n::tf(
+                    "Parsed cURL into a new tab: {}",
+                    &[&(name)],
+                ))
             }
             ImportKind::OpenApi => {
                 let col = import_export::import_openapi(text)?;
@@ -6430,8 +6489,9 @@ impl ApiForge {
                 self.store.collections.push(col);
                 self.touch();
                 self.modal = None;
-                Ok(format!(
-                    "Imported OpenAPI/Swagger \"{name}\" · {n} operation(s)"
+                Ok(crate::i18n::tf(
+                    "Imported OpenAPI/Swagger \"{}\" · {} operation(s)",
+                    &[&(name), &(n)],
                 ))
             }
             ImportKind::Har => {
@@ -6441,7 +6501,10 @@ impl ApiForge {
                 self.store.collections.push(col);
                 self.touch();
                 self.modal = None;
-                Ok(format!("Imported HAR \"{name}\" · {n} request(s)"))
+                Ok(crate::i18n::tf(
+                    "Imported HAR \"{}\" · {} request(s)",
+                    &[&(name), &(n)],
+                ))
             }
             ImportKind::Environment => {
                 let env = import_export::import_environment(text)?;
@@ -6455,7 +6518,10 @@ impl ApiForge {
                 }
                 self.touch();
                 self.modal = None;
-                Ok(format!("Imported environment \"{name}\" · {n} variable(s)"))
+                Ok(crate::i18n::tf(
+                    "Imported environment \"{}\" · {} variable(s)",
+                    &[&(name), &(n)],
+                ))
             }
             ImportKind::Insomnia => {
                 let (col, envs) = import_export::import_insomnia_with_envs(text)?;
@@ -6478,9 +6544,10 @@ impl ApiForge {
                 }
                 self.touch();
                 self.modal = None;
-                let mut msg = format!("Imported Insomnia \"{name}\" · {n} request(s)");
+                let mut msg =
+                    crate::i18n::tf("Imported Insomnia \"{}\" · {} request(s)", &[&(name), &(n)]);
                 if added_envs > 0 {
-                    msg.push_str(&format!(" · {added_envs} environment(s)"));
+                    msg.push_str(&crate::i18n::tf(" · {} environment(s)", &[&(added_envs)]));
                 }
                 Ok(msg)
             }
@@ -6491,7 +6558,10 @@ impl ApiForge {
                 self.store.collections.push(col);
                 self.touch();
                 self.modal = None;
-                Ok(format!("Imported .http \"{name}\" · {n} request(s)"))
+                Ok(crate::i18n::tf(
+                    "Imported .http \"{}\" · {} request(s)",
+                    &[&(name), &(n)],
+                ))
             }
             ImportKind::Bru => {
                 let col = apiforge::httpfile::import_bru(text)?;
@@ -6500,14 +6570,15 @@ impl ApiForge {
                 self.store.collections.push(col);
                 self.touch();
                 self.modal = None;
-                Ok(format!(
-                    "Imported Bruno request \"{name}\" · {n} request(s)"
+                Ok(crate::i18n::tf(
+                    "Imported Bruno request \"{}\" · {} request(s)",
+                    &[&(name), &(n)],
                 ))
             }
             ImportKind::EnvFile => {
                 let rows = apiforge::envfile::parse_env(text)?;
                 if rows.is_empty() {
-                    return Err("No KEY=VALUE variables found in .env text".into());
+                    return Err(crate::i18n::t("No KEY=VALUE variables found in .env text").into());
                 }
                 let name = "Imported .env".to_string();
                 let n = rows.len();
@@ -6524,8 +6595,9 @@ impl ApiForge {
                 }
                 self.touch();
                 self.modal = None;
-                Ok(format!(
-                    "Imported {n} variable(s) into environment \"{name}\""
+                Ok(crate::i18n::tf(
+                    "Imported {} variable(s) into environment \"{}\"",
+                    &[&(n), &(name)],
                 ))
             }
         }
