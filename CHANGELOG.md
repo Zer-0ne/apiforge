@@ -6,6 +6,7 @@ All notable changes to ApiForge are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added (i18n)
+- The window size and maximized state are remembered between launches.
 - Interface translations (English / Français / Deutsch) for the main window, sidebar, request and response panes (`src/i18n.rs`, `locales/*.json`, English source text as the lookup key with fallback). Language switcher in `Settings → General`; the choice is stored in the data directory and restored on start. Contributed in #29.
 - Italian and Spanish interface; dialogs, tools and settings are now translated; the language picker is a drop-down. Translations were made with Claude and ChatGPT.
 - Translated the remaining formatted messages, API key labels, sample data names, search, import and confirmation dialogs.

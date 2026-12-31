@@ -1758,6 +1758,7 @@ impl ApiForge {
 
 impl eframe::App for ApiForge {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        crate::window::track(ctx);
         self.poll_async(ctx);
         self.ws_poll(ctx);
 
