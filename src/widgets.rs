@@ -720,7 +720,14 @@ pub fn auth_editor(
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |= text_input(ui, token, "Paste token or {{token}}", true, Some(w)).changed();
+            dirty |= text_input(
+                ui,
+                token,
+                crate::i18n::t("Paste token or {{token}}"),
+                true,
+                Some(w),
+            )
+            .changed();
         }
         A::Basic { username, password } => {
             ui.label(
@@ -855,15 +862,22 @@ pub fn auth_editor(
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |= text_input(ui, client_id, "client id", false, Some(w)).changed();
+            dirty |=
+                text_input(ui, client_id, crate::i18n::t("client id"), false, Some(w)).changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("CLIENT SECRET"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |=
-                text_input_password(ui, client_secret, "client secret", false, Some(w)).changed();
+            dirty |= text_input_password(
+                ui,
+                client_secret,
+                crate::i18n::t("client secret"),
+                false,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("SCOPE"))
@@ -893,8 +907,14 @@ pub fn auth_editor(
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |=
-                text_input(ui, token, "Paste token or use Fetch token", true, Some(w)).changed();
+            dirty |= text_input(
+                ui,
+                token,
+                crate::i18n::t("Paste token or use Fetch token"),
+                true,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("HEADER PREFIX"))
@@ -911,7 +931,7 @@ pub fn auth_editor(
             dirty |= text_input_password(
                 ui,
                 refresh_token,
-                "refresh token (optional)",
+                crate::i18n::t("refresh token (optional)"),
                 false,
                 Some(w),
             )
@@ -964,10 +984,25 @@ pub fn auth_editor(
             service,
         } => {
             for (label, hint, field, mono) in [
-                ("ACCESS KEY", "AKIA…", &mut *access_key, true),
-                ("SECRET KEY", "secret", &mut *secret_key, true),
-                ("SESSION TOKEN", "optional", &mut *session_token, true),
-                ("REGION", "us-east-1", &mut *region, false),
+                (
+                    crate::i18n::t("ACCESS KEY"),
+                    "AKIA…",
+                    &mut *access_key,
+                    true,
+                ),
+                (
+                    crate::i18n::t("SECRET KEY"),
+                    "secret",
+                    &mut *secret_key,
+                    true,
+                ),
+                (
+                    crate::i18n::t("SESSION TOKEN"),
+                    "optional",
+                    &mut *session_token,
+                    true,
+                ),
+                (crate::i18n::t("REGION"), "us-east-1", &mut *region, false),
                 ("SERVICE", "execute-api / s3 / …", &mut *service, false),
             ] {
                 ui.label(
@@ -1082,7 +1117,14 @@ pub fn auth_editor(
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |= text_input_password(ui, auth_key, "shared secret", false, Some(w)).changed();
+            dirty |= text_input_password(
+                ui,
+                auth_key,
+                crate::i18n::t("shared secret"),
+                false,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("EXT (optional application data)"))
@@ -1127,24 +1169,42 @@ pub fn auth_editor(
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |= text_input_password(ui, consumer_secret, "consumer secret", false, Some(w))
-                .changed();
+            dirty |= text_input_password(
+                ui,
+                consumer_secret,
+                crate::i18n::t("consumer secret"),
+                false,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("TOKEN"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |= text_input(ui, token, "oauth_token (optional)", false, Some(w)).changed();
+            dirty |= text_input(
+                ui,
+                token,
+                crate::i18n::t("oauth_token (optional)"),
+                false,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("TOKEN SECRET"))
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |=
-                text_input_password(ui, token_secret, "token secret (optional)", false, Some(w))
-                    .changed();
+            dirty |= text_input_password(
+                ui,
+                token_secret,
+                crate::i18n::t("token secret (optional)"),
+                false,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("SIGNATURE METHOD"))
@@ -1234,8 +1294,14 @@ pub fn auth_editor(
                     .font(FontId::new(10.5, semibold_family()))
                     .color(crate::theme::text_faint()),
             );
-            dirty |=
-                text_input_password(ui, client_secret, "client secret", false, Some(w)).changed();
+            dirty |= text_input_password(
+                ui,
+                client_secret,
+                crate::i18n::t("client secret"),
+                false,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("ACCESS TOKEN"))
@@ -1286,7 +1352,14 @@ pub fn auth_editor(
                 .font(FontId::new(10.5, semibold_family()))
                 .color(crate::theme::text_faint()),
             );
-            dirty |= text_input(ui, subject, "user or service id", false, Some(w)).changed();
+            dirty |= text_input(
+                ui,
+                subject,
+                crate::i18n::t("user or service id"),
+                false,
+                Some(w),
+            )
+            .changed();
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::t("PRIVATE KEY (PKCS#8 PEM)"))
@@ -1312,7 +1385,7 @@ pub fn auth_editor(
     changed || dirty
 }
 
-/// Renders the OAuth2 "fetch token" controls. Returns the token set when a fetch succeeded.
+/// Renders the OAuth2 crate::i18n::t("fetch token") controls. Returns the token set when a fetch succeeded.
 fn collect_oauth_fetch(
     ui: &mut Ui,
     auth: &Auth,
@@ -1393,7 +1466,13 @@ fn collect_oauth_fetch(
             let code = ui.data_mut(|d| d.get_temp::<String>(code_id).unwrap_or_default());
             let mut code = code;
             let w = (ui.available_width() - 140.0).max(120.0);
-            text_input(ui, &mut code, "authorization code", true, Some(w));
+            text_input(
+                ui,
+                &mut code,
+                crate::i18n::t("authorization code"),
+                true,
+                Some(w),
+            );
             ui.data_mut(|d| d.insert_temp(code_id, code.clone()));
             if secondary_button(ui, crate::i18n::t("Exchange code"), !code.trim().is_empty())
                 .clicked()
@@ -1477,7 +1556,7 @@ pub fn form_editor(ui: &mut Ui, rows: &mut Vec<FormPart>) -> bool {
             .changed();
             changed |=
                 text_input(ui, &mut row.content_type, "content-type", false, Some(86.0)).changed();
-            if icon_button(ui, "×", "Remove part").clicked() {
+            if icon_button(ui, "×", crate::i18n::t("Remove part")).clicked() {
                 delete = Some(i);
             }
         });

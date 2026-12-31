@@ -1201,9 +1201,9 @@ fn render_tree(
                         ui.close();
                     }
                     let pin_label = if *pinned {
-                        "Unpin request"
+                        crate::i18n::t("Unpin request")
                     } else {
-                        "Pin request"
+                        crate::i18n::t("Pin request")
                     };
                     if ui.button(pin_label).clicked() {
                         actions.push(SideAction::PinRequest(
@@ -1285,15 +1285,15 @@ fn truncate_chars(s: &str, max: usize) -> String {
 pub fn fmt_ago(at_ms: i64) -> String {
     let diff = (now_millis() - at_ms).max(0) / 1000;
     if diff < 5 {
-        "just now".into()
+        crate::i18n::t("just now").into()
     } else if diff < 60 {
-        format!("{diff}s ago")
+        crate::i18n::tf("{}s ago", &[&(diff)])
     } else if diff < 3600 {
-        format!("{}m ago", diff / 60)
+        crate::i18n::tf("{}m ago", &[&(diff / 60)])
     } else if diff < 86_400 {
-        format!("{}h ago", diff / 3600)
+        crate::i18n::tf("{}h ago", &[&(diff / 3600)])
     } else {
-        format!("{}d ago", diff / 86_400)
+        crate::i18n::tf("{}d ago", &[&(diff / 86_400)])
     }
 }
 

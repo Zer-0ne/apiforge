@@ -138,7 +138,7 @@ pub fn show_request_editor(ui: &mut Ui, tab: &mut Tab, store: &Store) -> EditorO
                 chip(ui, crate::i18n::t("UNSAVED"), crate::theme::warn());
             }
         } else {
-            chip(ui, "DRAFT", crate::theme::text_dim());
+            chip(ui, crate::i18n::t("DRAFT"), crate::theme::text_dim());
             ui.label(
                 RichText::new(crate::i18n::t("Not saved to a collection"))
                     .size(11.5)
@@ -375,7 +375,7 @@ const BODY_MODES: [&str; 6] = [
     "raw",
     "x-www-form-urlencoded",
     "form-data",
-    "binary file",
+    crate::i18n::t("binary file"),
     "GraphQL",
 ];
 
@@ -461,12 +461,12 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
                         }
                     }
                     if !text.trim().is_empty() && !jsonfmt::is_valid_json(text) {
-                        chip(ui, "INVALID JSON", crate::theme::warn());
+                        chip(ui, crate::i18n::t("INVALID JSON"), crate::theme::warn());
                     }
                 });
                 ui.add_space(4.0);
             }
-            code_editor(ui, text, "Request body", 12);
+            code_editor(ui, text, crate::i18n::t("Request body"), 12);
             ui.add_space(4.0);
             ui.label(
                 RichText::new(crate::i18n::tf(
@@ -537,7 +537,11 @@ fn show_body(ui: &mut Ui, spec: &mut RequestSpec) -> bool {
             code_editor(ui, variables, "{}", 4);
             if !variables.trim().is_empty() && !jsonfmt::is_valid_json(variables) {
                 ui.add_space(4.0);
-                chip(ui, "INVALID JSON VARIABLES", crate::theme::warn());
+                chip(
+                    ui,
+                    crate::i18n::t("INVALID JSON VARIABLES"),
+                    crate::theme::warn(),
+                );
             }
         }
     }
@@ -554,7 +558,7 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
     text_input(
         ui,
         &mut tab.spec.description,
-        "What does this request do?",
+        crate::i18n::t("What does this request do?"),
         false,
         Some(w),
     );
@@ -562,7 +566,13 @@ fn show_scripts(ui: &mut Ui, tab: &mut Tab) {
 
     let kind = tab.script_tab;
     let row = ui.horizontal(|ui| {
-        for (i, label) in ["Pre-request", "Post-response (tests)"].iter().enumerate() {
+        for (i, label) in [
+            crate::i18n::t("Pre-request"),
+            crate::i18n::t("Post-response (tests)"),
+        ]
+        .iter()
+        .enumerate()
+        {
             if tab_button(ui, label, None, kind == i, crate::theme::accent()).clicked() && kind != i
             {
                 tab.script_tab = i;

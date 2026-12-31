@@ -59,7 +59,7 @@ impl Default for WsUi {
             outbox: VecDeque::new(),
             needs_flush: false,
             log: Vec::new(),
-            status: "Not connected".into(),
+            status: crate::i18n::t("Not connected").into(),
             connected: false,
         }
     }
@@ -131,7 +131,7 @@ pub fn build_bundle_json(name: &str, store: &Store) -> Result<(String, String), 
 pub fn parse_bundle(text: &str) -> Result<(String, Store), String> {
     let t = text.trim();
     if t.is_empty() {
-        return Err("Paste a workspace bundle or share link first".into());
+        return Err(crate::i18n::t("Paste a workspace bundle or share link first").into());
     }
     let raw = if let Some(b64) = t.strip_prefix(BUNDLE_LINK_PREFIX) {
         let bytes = apiforge::auth::base64_decode(b64.trim())
@@ -409,9 +409,10 @@ impl ApiForge {
             compact
         } else {
             if recipient.len() != 64 || !recipient.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Err(
-                    "Recipient pubkey must be 64 hex characters (x-only Nostr pubkey)".into(),
-                );
+                return Err(crate::i18n::t(
+                    "Recipient pubkey must be 64 hex characters (x-only Nostr pubkey)",
+                )
+                .into());
             }
             let ciphertext =
                 apiforge::nostr::nip44::encrypt(&keys.secret_hex, &recipient, &compact)?;
@@ -557,7 +558,7 @@ impl ApiForge {
         }
         let raw = self.ws.url.trim().to_string();
         if raw.is_empty() {
-            self.ws.status = "Enter a ws:// or wss:// URL".into();
+            self.ws.status = crate::i18n::t("Enter a ws:// or wss:// URL").into();
             return;
         }
         let url = if raw.contains("://") {
@@ -605,19 +606,19 @@ impl ApiForge {
             let _ = ws.flush();
         }
         if self.ws.connected {
-            self.ws.note(WsKind::Sys, "Disconnected");
+            self.ws.note(WsKind::Sys, crate::i18n::t("Disconnected"));
         }
         self.ws.connected = false;
         self.ws.needs_flush = false;
         self.ws.outbox.clear();
         if self.ws.status == "Connected" {
-            self.ws.status = "Disconnected".into();
+            self.ws.status = crate::i18n::t("Disconnected").into();
         }
     }
 
     pub(crate) fn ws_send_current(&mut self) {
         if !self.ws.connected {
-            self.ws.status = "Not connected".into();
+            self.ws.status = crate::i18n::t("Not connected").into();
             return;
         }
         let text = self.ws.input.trim_end().to_string();
@@ -731,7 +732,7 @@ impl ApiForge {
             self.ws.connected = false;
             self.ws.needs_flush = false;
             self.ws.outbox.clear();
-            self.ws.status = "Disconnected".into();
+            self.ws.status = crate::i18n::t("Disconnected").into();
         }
         if self.ws.connected {
             ctx.request_repaint_after(Duration::from_millis(50));
@@ -774,7 +775,9 @@ pub(crate) fn parse_nip40_expiration(input: &str, now: u64) -> Result<Option<u64
         .parse()
         .map_err(|_| "NIP-40 expiration must be a Unix timestamp in seconds".to_string())?;
     if ts <= now {
-        return Err("NIP-40 expiration must be in the future (Unix seconds)".into());
+        return Err(
+            crate::i18n::t("NIP-40 expiration must be in the future (Unix seconds)").into(),
+        );
     }
     Ok(Some(ts))
 }
