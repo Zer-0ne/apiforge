@@ -331,13 +331,13 @@ pub fn show_response(
                 ctx.copy_text(resp.body_text());
             }
         }
-        out.toast = Some("Response body copied".into());
+        out.toast = Some(crate::i18n::t("Response body copied").into());
     }
     if copy_headers {
         if let Some(resp) = &tab.response {
             ctx.copy_text(resp.headers_text());
         }
-        out.toast = Some("Response headers copied".into());
+        out.toast = Some(crate::i18n::t("Response headers copied").into());
     }
 
     let y = ui.cursor().min.y + 4.0;
@@ -505,7 +505,7 @@ pub fn show_response(
             if let Some((path, size)) = saved_to_disk {
                 if show_saved_body_card(ui, &path, size) {
                     ctx.copy_text(path);
-                    out.toast = Some("Saved file path copied".into());
+                    out.toast = Some(crate::i18n::t("Saved file path copied").into());
                 }
             } else if let Some((kind, hex, preview_len, total_len)) = bin {
                 let act = show_binary_body(
@@ -537,14 +537,14 @@ pub fn show_response(
                 if act.copy_path {
                     if let Some(p) = tab.resp_view.as_ref().and_then(|v| v.saved_path.clone()) {
                         ctx.copy_text(p);
-                        out.toast = Some("Saved file path copied".into());
+                        out.toast = Some(crate::i18n::t("Saved file path copied").into());
                     }
                 }
             } else {
                 if truncated {
                     chip(
                         ui,
-                        "PREVIEW TRUNCATED · COPY RETURNS THE FULL BODY",
+                        crate::i18n::t("PREVIEW TRUNCATED · COPY RETURNS THE FULL BODY"),
                         crate::theme::warn(),
                     );
                     ui.add_space(6.0);
@@ -604,7 +604,7 @@ pub fn show_response(
             if let Some((path, size)) = saved_to_disk {
                 if show_saved_body_card(ui, &path, size) {
                     ctx.copy_text(path);
-                    out.toast = Some("Saved file path copied".into());
+                    out.toast = Some(crate::i18n::t("Saved file path copied").into());
                 }
             } else {
                 ScrollArea::both()
@@ -666,7 +666,7 @@ fn show_saved_body_card(ui: &mut Ui, path: &str, size: usize) -> bool {
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                chip(ui, "SAVED TO DISK", crate::theme::accent());
+                chip(ui, crate::i18n::t("SAVED TO DISK"), crate::theme::accent());
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(crate::i18n::tf(
@@ -762,13 +762,17 @@ fn show_script_notes(ui: &mut Ui, tab: &Tab) {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(
-                            RichText::new(if t.passed { "PASS" } else { "FAIL" })
-                                .font(FontId::new(10.5, semibold_family()))
-                                .color(if t.passed {
-                                    crate::theme::ok()
-                                } else {
-                                    crate::theme::err()
-                                }),
+                            RichText::new(if t.passed {
+                                crate::i18n::t("PASS")
+                            } else {
+                                crate::i18n::t("FAIL")
+                            })
+                            .font(FontId::new(10.5, semibold_family()))
+                            .color(if t.passed {
+                                crate::theme::ok()
+                            } else {
+                                crate::theme::err()
+                            }),
                         );
                         ui.label(
                             RichText::new(&t.name)
@@ -849,7 +853,7 @@ fn show_binary_body(
         ..
     } = tab;
     ui.horizontal(|ui| {
-        chip(ui, "BINARY", crate::theme::accent());
+        chip(ui, crate::i18n::t("BINARY"), crate::theme::accent());
         ui.label(
             RichText::new(format!(
                 "{} · {}",

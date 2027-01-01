@@ -57,7 +57,7 @@ fn modal_window<R>(
                                 .color(crate::theme::text()),
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if icon_button(ui, "×", "Close (Esc)").clicked() {
+                            if icon_button(ui, "×", crate::i18n::t("Close (Esc)")).clicked() {
                                 close_clicked = true;
                             }
                         });
@@ -121,7 +121,7 @@ impl ApiForge {
                         let r = text_input(
                             ui,
                             &mut name,
-                            "Request name",
+                            crate::i18n::t("Request name"),
                             false,
                             Some(ui.available_width()),
                         );
@@ -150,7 +150,10 @@ impl ApiForge {
                                     }
                                 }
                                 if ui
-                                    .selectable_label(collection_id.is_none(), "＋ New collection…")
+                                    .selectable_label(
+                                        collection_id.is_none(),
+                                        crate::i18n::t("＋ New collection…"),
+                                    )
                                     .clicked()
                                 {
                                     collection_id = None;
@@ -398,7 +401,7 @@ impl ApiForge {
                         let r = text_input(
                             ui,
                             &mut name,
-                            "Request name",
+                            crate::i18n::t("Request name"),
                             false,
                             Some(ui.available_width()),
                         );
@@ -451,9 +454,9 @@ impl ApiForge {
                 let settings = self.store.settings.clone();
                 let is_folder = m.folder_id.is_some();
                 let title = if is_folder {
-                    "Edit folder"
+                    crate::i18n::t("Edit folder")
                 } else {
-                    "Edit collection"
+                    crate::i18n::t("Edit collection")
                 };
                 let (res, closed) = modal_window(ctx, title, 560.0, |ui| {
                     let mut submit = false;
@@ -465,7 +468,7 @@ impl ApiForge {
                         ui.add_space(8.0);
                         row_label(ui, crate::i18n::t("DESCRIPTION"));
                         ui.add_space(3.0);
-                        code_editor(ui, &mut m.description, "What is this about? Markdown supported (used in docs).", 3);
+                        code_editor(ui, &mut m.description, crate::i18n::t("What is this about? Markdown supported (used in docs)."), 3);
                         ui.add_space(10.0);
                         ui.label(RichText::new(crate::i18n::t("AUTH (inherited by requests/folders that use 'Inherit')")).font(FontId::new(10.5, semibold_family())).color(crate::theme::text_faint()));
                         ui.add_space(4.0);
@@ -552,7 +555,11 @@ impl ApiForge {
                     );
                     ui.add_space(16.0);
                     ui.horizontal(|ui| {
-                        let label = if danger { "Delete" } else { "Confirm" };
+                        let label = if danger {
+                            "Delete"
+                        } else {
+                            crate::i18n::t("Confirm")
+                        };
                         let btn = egui::Button::new(
                             RichText::new(label)
                                 .font(FontId::new(12.5, semibold_family()))
@@ -1142,7 +1149,7 @@ impl ApiForge {
                                         let label = if is_dir {
                                             crate::i18n::tf("[dir]  {}", &[&(name)])
                                         } else if apiforge::files::is_pem_like(&name) {
-                                            format!("[pem]  {name}")
+                                            crate::i18n::tf("[pem]  {}", &[&(name)])
                                         } else {
                                             format!("       {name}")
                                         };
@@ -1215,9 +1222,9 @@ impl ApiForge {
                         chip(
                             ui,
                             if matched {
-                                "GOLDEN MATCH"
+                                crate::i18n::t("GOLDEN MATCH")
                             } else {
-                                "GOLDEN DIFF"
+                                crate::i18n::t("GOLDEN DIFF")
                             },
                             if matched {
                                 crate::theme::ok()
@@ -1273,13 +1280,19 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         row_label(ui, crate::i18n::t("PASSPHRASE"));
                         let w = (ui.available_width() - 8.0).max(180.0);
-                        text_input_password(ui, &mut passphrase, "vault passphrase", true, Some(w));
+                        text_input_password(
+                            ui,
+                            &mut passphrase,
+                            crate::i18n::t("vault passphrase"),
+                            true,
+                            Some(w),
+                        );
                     });
                     ui.add_space(6.0);
                     if !unlocked {
                         ui.label(
                             RichText::new(if vault_exists {
-                                "Vault is locked. Enter the passphrase and choose Unlock."
+                                crate::i18n::t("Vault is locked. Enter the passphrase and choose Unlock.")
                             } else {
                                 crate::i18n::t("No vault yet. Enter a passphrase and NAME=VALUE lines, then choose Create vault.")
                             })
@@ -1426,7 +1439,8 @@ impl ApiForge {
                     passphrase.clear();
                     text.clear();
                     error = None;
-                    message = Some("Vault locked. Secrets cleared from memory.".into());
+                    message =
+                        Some(crate::i18n::t("Vault locked. Secrets cleared from memory.").into());
                 }
                 if !closed && !close {
                     self.modal = Some(Modal::Vault {
@@ -1442,8 +1456,11 @@ impl ApiForge {
                 mut query,
                 mut selected,
             } => {
-                let actions =
-                    apiforge::search::palette_actions(&query, &self.store.settings.shortcuts);
+                let actions = apiforge::search::palette_actions_localized(
+                    &query,
+                    &self.store.settings.shortcuts,
+                    &|text| crate::i18n::td(text).to_string(),
+                );
                 if !actions.is_empty() {
                     if ctx.input(|i| i.key_pressed(egui::Key::ArrowDown)) {
                         selected = (selected + 1) % actions.len();
@@ -1462,7 +1479,7 @@ impl ApiForge {
                         let r = text_input(
                             ui,
                             &mut query,
-                            "Type a command… (↑↓ navigate, Enter run)",
+                            crate::i18n::t("Type a command… (↑↓ navigate, Enter run)"),
                             false,
                             Some(ui.available_width()),
                         );
@@ -1481,14 +1498,17 @@ impl ApiForge {
                             let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
                             for (i, a) in actions.iter().enumerate() {
                                 let is_sel = i == selected.min(actions.len().saturating_sub(1));
-                                let title =
-                                    RichText::new(format!("{}  ·  {}", a.title, a.category))
-                                        .size(12.5)
-                                        .color(if is_sel {
-                                            crate::theme::text()
-                                        } else {
-                                            crate::theme::text_dim()
-                                        });
+                                let title = RichText::new(format!(
+                                    "{}  ·  {}",
+                                    crate::i18n::td(&a.title),
+                                    crate::i18n::td(a.category)
+                                ))
+                                .size(12.5)
+                                .color(if is_sel {
+                                    crate::theme::text()
+                                } else {
+                                    crate::theme::text_dim()
+                                });
                                 let resp = ui.add(
                                     egui::Button::new(title)
                                         .fill(if is_sel {
@@ -1664,13 +1684,17 @@ impl ApiForge {
                     if let Some(p) = passed_snapshot {
                         ui.add_space(6.0);
                         ui.label(
-                            RichText::new(if p { "FLOW PASS" } else { "FLOW FAIL" })
-                                .size(12.0)
-                                .color(if p {
-                                    crate::theme::ok()
-                                } else {
-                                    crate::theme::err()
-                                }),
+                            RichText::new(if p {
+                                crate::i18n::t("FLOW PASS")
+                            } else {
+                                crate::i18n::t("FLOW FAIL")
+                            })
+                            .size(12.0)
+                            .color(if p {
+                                crate::theme::ok()
+                            } else {
+                                crate::theme::err()
+                            }),
                         );
                     }
                     if let Some(rep) = &report_snapshot {
@@ -1893,9 +1917,9 @@ impl ApiForge {
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(if bad {
-                                "Load test finished with failures"
+                                crate::i18n::t("Load test finished with failures")
                             } else {
-                                "Load test finished, all requests succeeded"
+                                crate::i18n::t("Load test finished, all requests succeeded")
                             })
                             .size(12.0)
                             .color(if bad {
@@ -2126,7 +2150,7 @@ impl ApiForge {
                         egui::Frame::new().fill(crate::theme::bg_input()).stroke(Stroke::new(1.0, crate::theme::border())).corner_radius(CornerRadius::same(10)).inner_margin(Margin::same(12)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                chip(ui, "RUNNING", crate::theme::ok());
+                                chip(ui, crate::i18n::t("RUNNING"), crate::theme::ok());
                                 ui.label(RichText::new(srv.base_url()).font(FontId::new(12.5, FontFamily::Monospace)).color(crate::theme::accent()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ghost_button(ui, crate::i18n::t("Copy"), true).clicked() {
@@ -2232,7 +2256,7 @@ impl ApiForge {
                                 .show(ui, |ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
-                                        chip(ui, "RUNNING", crate::theme::ok());
+                                        chip(ui, crate::i18n::t("RUNNING"), crate::theme::ok());
                                         ui.label(
                                             RichText::new(url)
                                                 .font(FontId::new(12.5, FontFamily::Monospace))
@@ -2347,11 +2371,11 @@ impl ApiForge {
                                     ),
                                 );
                             };
-                            hdr(ui, 62.0, "TIME");
-                            hdr(ui, 54.0, "METHOD");
-                            hdr(ui, 40.0, "STATUS");
-                            hdr(ui, 66.0, "DURATION");
-                            hdr(ui, 64.0, "SIZE");
+                            hdr(ui, 62.0, crate::i18n::t("TIME"));
+                            hdr(ui, 54.0, crate::i18n::t("METHOD"));
+                            hdr(ui, 40.0, crate::i18n::t("STATUS"));
+                            hdr(ui, 66.0, crate::i18n::t("DURATION"));
+                            hdr(ui, 64.0, crate::i18n::t("SIZE"));
                             hdr(ui, 300.0, "URL");
                         });
                         ScrollArea::vertical()
@@ -2518,7 +2542,7 @@ impl ApiForge {
                                     );
                                     ui.add_space(3.0);
                                     let preview = if sel.response_preview.is_empty() {
-                                        "(empty body)".to_string()
+                                        crate::i18n::t("(empty body)").to_string()
                                     } else {
                                         sel.response_preview.clone()
                                     };
@@ -3229,7 +3253,11 @@ impl ApiForge {
                                             .color(crate::theme::text_faint()),
                                     );
                                     if c.is_expired(now) {
-                                        chip(ui, "EXPIRED", crate::theme::text_faint());
+                                        chip(
+                                            ui,
+                                            crate::i18n::t("EXPIRED"),
+                                            crate::theme::text_faint(),
+                                        );
                                     }
                                     if c.secure {
                                         chip(ui, "SECURE", crate::theme::info());
@@ -3238,7 +3266,9 @@ impl ApiForge {
                                         chip(ui, "HTTPONLY", crate::theme::text_faint());
                                     }
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if icon_button(ui, "×", "Delete cookie").clicked() {
+                                        if icon_button(ui, "×", crate::i18n::t("Delete cookie"))
+                                            .clicked()
+                                        {
                                             delete_idx = Some(i);
                                         }
                                     });
@@ -3267,8 +3297,8 @@ impl ApiForge {
                 }
                 if clear {
                     self.modal = Some(Modal::Confirm {
-                        title: "Clear cookies?".into(),
-                        message: "All stored cookies will be removed.".into(),
+                        title: crate::i18n::t("Clear cookies?").into(),
+                        message: crate::i18n::t("All stored cookies will be removed.").into(),
                         action: ConfirmAction::ClearCookies,
                     });
                     return;
@@ -3358,7 +3388,7 @@ impl ApiForge {
                     }
                 }
                 if disc && running {
-                    status = "Stream worker ended".into();
+                    status = crate::i18n::t("Stream worker ended").into();
                     running = false;
                     rx = None;
                 }
@@ -3407,11 +3437,11 @@ impl ApiForge {
                         chip(
                             ui,
                             if running {
-                                "LIVE"
+                                crate::i18n::t("LIVE")
                             } else if failed {
-                                "ENDED (ERROR)"
+                                crate::i18n::t("ENDED (ERROR)")
                             } else {
-                                "ENDED"
+                                crate::i18n::t("ENDED")
                             },
                             if failed {
                                 crate::theme::err()
@@ -3481,7 +3511,7 @@ impl ApiForge {
                 let (do_stop, clear, close) = res;
                 if do_stop {
                     stop.store(true, Ordering::Relaxed);
-                    status = "Stopping…".into();
+                    status = crate::i18n::t("Stopping…").into();
                 }
                 if clear {
                     events.clear();
@@ -3548,7 +3578,7 @@ impl ApiForge {
                             if secondary_button(ui, crate::i18n::t("Disconnect"), true).clicked() {
                                 do_disconnect = true;
                             }
-                            chip(ui, "CONNECTED", crate::theme::ok());
+                            chip(ui, crate::i18n::t("CONNECTED"), crate::theme::ok());
                         } else if brand_button(
                             ui,
                             crate::i18n::t("Connect"),
@@ -3585,7 +3615,13 @@ impl ApiForge {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         row_label(ui, crate::i18n::t("EMIT"));
-                        text_input(ui, &mut event, "event name", true, Some(160.0));
+                        text_input(
+                            ui,
+                            &mut event,
+                            crate::i18n::t("event name"),
+                            true,
+                            Some(160.0),
+                        );
                         let w = (ui.available_width() - 100.0).max(120.0);
                         text_input(
                             ui,
@@ -3693,7 +3729,7 @@ impl ApiForge {
                 if do_disconnect {
                     if let Some(c) = client.as_mut() {
                         c.disconnect();
-                        log.push(("sys".into(), "Disconnected".into()));
+                        log.push(("sys".into(), crate::i18n::t("Disconnected").into()));
                     }
                     client = None;
                     connected = false;
@@ -3752,7 +3788,10 @@ impl ApiForge {
                                         log.push(("sys".into(), "PINGRESP".into()));
                                     }
                                     apiforge::mqtt::MqttEvent::PubAck => {
-                                        log.push(("sys".into(), "PUBACK received".into()));
+                                        log.push((
+                                            "sys".into(),
+                                            crate::i18n::t("PUBACK received").into(),
+                                        ));
                                     }
                                     apiforge::mqtt::MqttEvent::PubRec(pid) => {
                                         log.push((
@@ -3812,19 +3851,25 @@ impl ApiForge {
                                 .size(11.0)
                                 .color(crate::theme::text_dim()),
                         );
-                        text_input(ui, &mut client_id, "client id", false, Some(110.0));
+                        text_input(
+                            ui,
+                            &mut client_id,
+                            crate::i18n::t("client id"),
+                            false,
+                            Some(110.0),
+                        );
                         if connected {
                             if secondary_button(ui, crate::i18n::t("Disconnect"), true).clicked() {
                                 do_disconnect = true;
                             }
-                            chip(ui, "ONLINE", crate::theme::ok());
+                            chip(ui, crate::i18n::t("ONLINE"), crate::theme::ok());
                         } else {
                             if brand_button(ui, crate::i18n::t("Connect"), !host.trim().is_empty())
                                 .clicked()
                             {
                                 do_connect = true;
                             }
-                            chip(ui, "OFFLINE", crate::theme::text_faint());
+                            chip(ui, crate::i18n::t("OFFLINE"), crate::theme::text_faint());
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
@@ -3858,12 +3903,18 @@ impl ApiForge {
                         text_input(
                             ui,
                             &mut will_topic,
-                            "will topic (optional)",
+                            crate::i18n::t("will topic (optional)"),
                             true,
                             Some(170.0),
                         );
                         let w = (ui.available_width() - 10.0).max(90.0);
-                        text_input(ui, &mut will_payload, "will payload", false, Some(w));
+                        text_input(
+                            ui,
+                            &mut will_payload,
+                            crate::i18n::t("will payload"),
+                            false,
+                            Some(w),
+                        );
                     });
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
@@ -3889,7 +3940,13 @@ impl ApiForge {
                     ui.horizontal(|ui| {
                         row_label(ui, crate::i18n::t("PUBLISH"));
                         text_input(ui, &mut pub_topic, "topic", true, Some(220.0));
-                        text_input(ui, &mut pub_payload, "payload (text)", false, Some(180.0));
+                        text_input(
+                            ui,
+                            &mut pub_payload,
+                            crate::i18n::t("payload (text)"),
+                            false,
+                            Some(180.0),
+                        );
                         checkbox(ui, &mut qos1)
                             .on_hover_text(crate::i18n::t("QoS 1 (acknowledged with PUBACK)"));
                         ui.label(
@@ -4177,7 +4234,7 @@ impl ApiForge {
                                 RichText::new(format!(
                                     "{} · SOAP {}{}",
                                     if op.soap_action.is_empty() {
-                                        "SOAPAction: (none)"
+                                        crate::i18n::t("SOAPAction: (none)")
                                     } else {
                                         op.soap_action.as_str()
                                     },
@@ -4326,7 +4383,11 @@ impl ApiForge {
                             row_label(ui, crate::i18n::t("RESPONSE"));
                             chip(
                                 ui,
-                                if resp.fault.is_some() { "FAULT" } else { "OK" },
+                                if resp.fault.is_some() {
+                                    crate::i18n::t("FAULT")
+                                } else {
+                                    "OK"
+                                },
                                 if resp.fault.is_some() {
                                     crate::theme::err()
                                 } else {
@@ -4526,10 +4587,10 @@ impl ApiForge {
                                                         &attachment,
                                                     )
                                                 }
-                                                None => {
-                                                    Err("MTOM attachment is not valid base64"
-                                                        .into())
-                                                }
+                                                None => Err(crate::i18n::t(
+                                                    "MTOM attachment is not valid base64",
+                                                )
+                                                .into()),
                                             }
                                         };
                                         match sent {
@@ -4540,9 +4601,12 @@ impl ApiForge {
                                 }
                                 Err(e) => call_error = Some(e),
                             },
-                            None => call_error = Some("Select an operation first".into()),
+                            None => {
+                                call_error =
+                                    Some(crate::i18n::t("Select an operation first").into())
+                            }
                         },
-                        None => call_error = Some("Load a WSDL first".into()),
+                        None => call_error = Some(crate::i18n::t("Load a WSDL first").into()),
                     }
                 }
                 if closed || close {
@@ -4591,14 +4655,14 @@ impl ApiForge {
                                     apiforge::gqlws::GqlWsEvent::Error(s) => {
                                         log.push(("error".into(), s));
                                         failed = true;
-                                        status = "Subscription error".into();
+                                        status = crate::i18n::t("Subscription error").into();
                                     }
                                     apiforge::gqlws::GqlWsEvent::Complete => {
                                         log.push((
                                             "sys".into(),
-                                            "complete · subscription ended".into(),
+                                            crate::i18n::t("complete · subscription ended").into(),
                                         ));
-                                        status = "Complete".into();
+                                        status = crate::i18n::t("Complete").into();
                                         ended = true;
                                     }
                                     apiforge::gqlws::GqlWsEvent::Other(o) => {
@@ -4700,11 +4764,11 @@ impl ApiForge {
                             chip(
                                 ui,
                                 if client.is_some() {
-                                    "LIVE"
+                                    crate::i18n::t("LIVE")
                                 } else if failed {
-                                    "ERROR"
+                                    crate::i18n::t("ERROR")
                                 } else {
-                                    "IDLE"
+                                    crate::i18n::t("IDLE")
                                 },
                                 if failed {
                                     crate::theme::err()
@@ -4772,7 +4836,7 @@ impl ApiForge {
                         Ok(mut c) => match c.subscribe(&query, &variables) {
                             Ok(()) => {
                                 client = Some(c);
-                                status = "Subscribed · waiting for events".into();
+                                status = crate::i18n::t("Subscribed · waiting for events").into();
                                 failed = false;
                             }
                             Err(e) => {
@@ -4791,7 +4855,7 @@ impl ApiForge {
                     if let Some(mut c) = client.take() {
                         c.close();
                     }
-                    log.push(("sys".into(), "Stopped by user".into()));
+                    log.push(("sys".into(), crate::i18n::t("Stopped by user").into()));
                     status = "Stopped".into();
                 }
                 if clear {
@@ -5226,7 +5290,7 @@ impl ApiForge {
                             ui.horizontal(|ui| {
                                 if tab_button(
                                     ui,
-                                    "Operations",
+                                    crate::i18n::t("Operations"),
                                     Some(s.queries.len() + s.mutations.len()),
                                     view == 0,
                                     crate::theme::accent(),
@@ -5237,7 +5301,7 @@ impl ApiForge {
                                 }
                                 if tab_button(
                                     ui,
-                                    "Schema",
+                                    crate::i18n::t("Schema"),
                                     Some(s.kinds.len()),
                                     view == 1,
                                     crate::theme::accent(),
@@ -5269,8 +5333,8 @@ impl ApiForge {
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
                                         for (list, is_mut, title) in [
-                                            (&s.queries, false, "QUERIES"),
-                                            (&s.mutations, true, "MUTATIONS"),
+                                            (&s.queries, false, crate::i18n::t("QUERIES")),
+                                            (&s.mutations, true, crate::i18n::t("MUTATIONS")),
                                         ] {
                                             if list.is_empty() {
                                                 continue;
@@ -5561,9 +5625,9 @@ impl ApiForge {
                             ui.add_space(3.0);
                             ui.horizontal(|ui| {
                             let label = if delete_armed {
-                                "Confirm delete from Nostr"
+                                crate::i18n::t("Confirm delete from Nostr")
                             } else {
-                                "Delete from Nostr"
+                                crate::i18n::t("Delete from Nostr")
                             };
                             let clicked = if delete_armed {
                                 let btn = egui::Button::new(
@@ -5607,7 +5671,7 @@ impl ApiForge {
                         text_input(
                             ui,
                             &mut import_text,
-                            "Paste bundle JSON or share link here…",
+                            crate::i18n::t("Paste bundle JSON or share link here…"),
                             true,
                             Some(w),
                         );
@@ -5668,9 +5732,11 @@ impl ApiForge {
                             error = None;
                             self.toast(
                                 if encrypt_to.trim().is_empty() {
-                                    "Workspace bundle published to Nostr"
+                                    crate::i18n::t("Workspace bundle published to Nostr")
                                 } else {
-                                    "Workspace bundle published to Nostr (NIP-44 encrypted)"
+                                    crate::i18n::t(
+                                        "Workspace bundle published to Nostr (NIP-44 encrypted)",
+                                    )
                                 },
                                 ToastKind::Ok,
                             );
@@ -5800,7 +5866,7 @@ impl ApiForge {
                         let r = text_input(
                             ui,
                             &mut name,
-                            "Workspace name",
+                            crate::i18n::t("Workspace name"),
                             false,
                             Some(ui.available_width()),
                         );
@@ -5861,7 +5927,7 @@ impl ApiForge {
                 if secondary_button(ui, crate::i18n::t("Disconnect"), true).clicked() {
                     disconnect = true;
                 }
-                chip(ui, "CONNECTED", crate::theme::ok());
+                chip(ui, crate::i18n::t("CONNECTED"), crate::theme::ok());
             } else {
                 if brand_button(
                     ui,
@@ -5872,7 +5938,7 @@ impl ApiForge {
                 {
                     connect = true;
                 }
-                chip(ui, "OFFLINE", crate::theme::text_faint());
+                chip(ui, crate::i18n::t("OFFLINE"), crate::theme::text_faint());
             }
             if ghost_button(ui, crate::i18n::t("Close"), true).clicked() {
                 close = true;
@@ -5922,10 +5988,10 @@ impl ApiForge {
                         for line in &self.ws.log {
                             let (tag, color) = match line.kind {
                                 crate::ws_workspaces::WsKind::In => {
-                                    ("← recv", crate::theme::info())
+                                    (crate::i18n::t("← recv"), crate::theme::info())
                                 }
                                 crate::ws_workspaces::WsKind::Out => {
-                                    ("→ sent", crate::theme::accent())
+                                    (crate::i18n::t("→ sent"), crate::theme::accent())
                                 }
                                 crate::ws_workspaces::WsKind::Sys => {
                                     ("·", crate::theme::text_faint())
@@ -5956,7 +6022,7 @@ impl ApiForge {
             let resp = text_input(
                 ui,
                 &mut self.ws.input,
-                "Message to send (text frame)",
+                crate::i18n::t("Message to send (text frame)"),
                 true,
                 Some(w),
             );
@@ -6131,7 +6197,15 @@ impl ApiForge {
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal(|ui| {
-                                    chip(ui, if ok { "PASS" } else { "FAIL" }, color);
+                                    chip(
+                                        ui,
+                                        if ok {
+                                            crate::i18n::t("PASS")
+                                        } else {
+                                            crate::i18n::t("FAIL")
+                                        },
+                                        color,
+                                    );
                                     ui.label(
                                         RichText::new(format!("#{}", r.iteration))
                                             .size(11.0)
@@ -6364,10 +6438,11 @@ impl ApiForge {
         }
         if let Some(id) = deletes.into_iter().next() {
             self.modal = Some(Modal::Confirm {
-                title: "Delete monitor?".into(),
-                message:
-                    "The monitor and its run history will be removed. The collection is untouched."
-                        .into(),
+                title: crate::i18n::t("Delete monitor?").into(),
+                message: crate::i18n::t(
+                    "The monitor and its run history will be removed. The collection is untouched.",
+                )
+                .into(),
                 action: ConfirmAction::DeleteMonitor(id),
             });
         }
@@ -6389,8 +6464,20 @@ impl ApiForge {
         });
         let mut add = false;
         ui.horizontal(|ui| {
-            text_input(ui, &mut name, "Monitor name", false, Some(190.0));
-            text_input(ui, &mut interval, "interval secs", false, Some(96.0));
+            text_input(
+                ui,
+                &mut name,
+                crate::i18n::t("Monitor name"),
+                false,
+                Some(190.0),
+            );
+            text_input(
+                ui,
+                &mut interval,
+                crate::i18n::t("interval secs"),
+                false,
+                Some(96.0),
+            );
             if !cols.is_empty() {
                 let sel_text = cols
                     .iter()
@@ -6580,7 +6667,7 @@ impl ApiForge {
                 if rows.is_empty() {
                     return Err(crate::i18n::t("No KEY=VALUE variables found in .env text").into());
                 }
-                let name = "Imported .env".to_string();
+                let name = crate::i18n::t("Imported .env").to_string();
                 let n = rows.len();
                 if let Some(existing) = self.store.environments.iter_mut().find(|e| e.name == name)
                 {

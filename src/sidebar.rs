@@ -226,7 +226,7 @@ impl ApiForge {
             return;
         }
 
-        let query = self.search.trim().to_lowercase();
+        let query = apiforge::search::norm(self.search.trim());
         let snap = self.tree_snapshot();
         let active_linked = self.tabs.get(self.active).and_then(|t| t.linked.clone());
         let collapsed = self.collapsed.clone();
@@ -248,8 +248,12 @@ impl ApiForge {
                             match it {
                                 NodeSnap::Folder { children, .. } => walk(col, children, out, q),
                                 NodeSnap::Request { method, name, .. } => {
-                                    let hay = format!("{} {} {}", method.as_str(), name, col.name)
-                                        .to_lowercase();
+                                    let hay = apiforge::search::norm(&format!(
+                                        "{} {} {}",
+                                        method.as_str(),
+                                        name,
+                                        col.name
+                                    ));
                                     if hay.contains(q) {
                                         out.push((
                                             col.id.clone(),
@@ -632,20 +636,19 @@ impl ApiForge {
             });
         }
         ui.add_space(2.0);
-        let query = self.search.trim().to_lowercase();
+        let query = apiforge::search::norm(self.search.trim());
         let items: Vec<HistoryItem> = self
             .store
             .history
             .iter()
             .filter(|h| {
                 query.is_empty()
-                    || format!(
+                    || apiforge::search::norm(&format!(
                         "{} {} {}",
                         h.spec.method.as_str(),
                         h.spec.display_name(),
                         h.spec.url
-                    )
-                    .to_lowercase()
+                    ))
                     .contains(&query)
             })
             .cloned()
@@ -1201,9 +1204,9 @@ fn render_tree(
                         ui.close();
                     }
                     let pin_label = if *pinned {
-                        "Unpin request"
+                        crate::i18n::t("Unpin request")
                     } else {
-                        "Pin request"
+                        crate::i18n::t("Pin request")
                     };
                     if ui.button(pin_label).clicked() {
                         actions.push(SideAction::PinRequest(
@@ -1285,15 +1288,15 @@ fn truncate_chars(s: &str, max: usize) -> String {
 pub fn fmt_ago(at_ms: i64) -> String {
     let diff = (now_millis() - at_ms).max(0) / 1000;
     if diff < 5 {
-        "just now".into()
+        crate::i18n::t("just now").into()
     } else if diff < 60 {
-        format!("{diff}s ago")
+        crate::i18n::tf("{}s ago", &[&(diff)])
     } else if diff < 3600 {
-        format!("{}m ago", diff / 60)
+        crate::i18n::tf("{}m ago", &[&(diff / 60)])
     } else if diff < 86_400 {
-        format!("{}h ago", diff / 3600)
+        crate::i18n::tf("{}h ago", &[&(diff / 3600)])
     } else {
-        format!("{}d ago", diff / 86_400)
+        crate::i18n::tf("{}d ago", &[&(diff / 86_400)])
     }
 }
 

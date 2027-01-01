@@ -674,9 +674,9 @@ impl ApiForge {
         if let Some(t) = self.tabs.get_mut(idx) {
             t.pinned = !t.pinned;
             let msg = if t.pinned {
-                "Tab pinned"
+                crate::i18n::t("Tab pinned")
             } else {
-                "Tab unpinned"
+                crate::i18n::t("Tab unpinned")
             };
             self.toast(msg, ToastKind::Info);
         }
@@ -1288,7 +1288,10 @@ impl ApiForge {
                         tab.response = None;
                         tab.resp_view = None;
                         tab.response_error = Some(
-                            "The request worker stopped unexpectedly. Try sending again.".into(),
+                            crate::i18n::t(
+                                "The request worker stopped unexpectedly. Try sending again.",
+                            )
+                            .into(),
                         );
                     }
                 }
@@ -1336,7 +1339,7 @@ impl ApiForge {
         if run_disc && self.runner.running {
             self.runner.running = false;
             self.runner.rx = None;
-            self.runner.status = "Runner stopped".into();
+            self.runner.status = crate::i18n::t("Runner stopped").into();
         }
         if self.runner.running {
             ctx.request_repaint_after(Duration::from_millis(120));
@@ -1427,7 +1430,7 @@ impl ApiForge {
             return;
         }
         let Some(col_id) = self.runner.collection_id.clone() else {
-            self.runner.status = "Pick a collection first".into();
+            self.runner.status = crate::i18n::t("Pick a collection first").into();
             return;
         };
         let data_rows = if self.runner.data_path.trim().is_empty() {
@@ -1487,18 +1490,19 @@ impl ApiForge {
 
     pub(crate) fn stop_runner(&mut self) {
         self.runner.stop.store(true, Ordering::Relaxed);
-        self.runner.status = "Stopping…".into();
+        self.runner.status = crate::i18n::t("Stopping…").into();
     }
 
     pub(crate) fn start_mock(&mut self) {
         let Some(col_id) = self.mock.collection_id.clone() else {
-            self.mock.error = Some("Pick a collection first".into());
+            self.mock.error = Some(crate::i18n::t("Pick a collection first").into());
             return;
         };
         let port: u16 = match self.mock.port.trim().parse() {
             Ok(p) => p,
             Err(_) => {
-                self.mock.error = Some("Port must be a number (0 = random free port)".into());
+                self.mock.error =
+                    Some(crate::i18n::t("Port must be a number (0 = random free port)").into());
                 return;
             }
         };
@@ -1509,7 +1513,8 @@ impl ApiForge {
             match self.mock.fault_status.trim().parse::<u16>() {
                 Ok(s) => Some(s),
                 Err(_) => {
-                    self.mock.error = Some("Fault status must be an HTTP status number".into());
+                    self.mock.error =
+                        Some(crate::i18n::t("Fault status must be an HTTP status number").into());
                     return;
                 }
             }
@@ -1559,7 +1564,8 @@ impl ApiForge {
         let port: u16 = match self.proxy.port.trim().parse() {
             Ok(p) => p,
             Err(_) => {
-                self.proxy.error = Some("Port must be a number (0 = random free port)".into());
+                self.proxy.error =
+                    Some(crate::i18n::t("Port must be a number (0 = random free port)").into());
                 return;
             }
         };
@@ -2196,7 +2202,7 @@ impl ApiForge {
                         let id = self.active_ws.clone();
                         let name = self.active_workspace_name();
                         self.modal = Some(Modal::Confirm {
-                            title: "Delete workspace?".into(),
+                            title: crate::i18n::t("Delete workspace?").into(),
                             message: crate::i18n::tf("\"{}\" and its collections, environments and history will be removed.", &[&(name)]),
                             action: ConfirmAction::DeleteWorkspace(id),
                         });
@@ -2329,7 +2335,7 @@ impl ApiForge {
                             .auto_shrink([false, true])
                             .show(ui, |ui| {
                         ui.set_min_width(230.0);
-                        menu_section(ui, "TESTING");
+                        menu_section(ui, crate::i18n::t("TESTING"));
                         if ui.button(crate::i18n::t("Mock server")).clicked() {
                             self.modal = Some(Modal::Mock);
                             ui.close();
@@ -2411,7 +2417,7 @@ impl ApiForge {
                             ui.close();
                         }
                         ui.separator();
-                        menu_section(ui, "PROTOCOLS");
+                        menu_section(ui, crate::i18n::t("PROTOCOLS"));
                         if ui.button(crate::i18n::t("WebSocket")).clicked() {
                             self.modal = Some(Modal::WebSocket);
                             ui.close();
@@ -2432,7 +2438,7 @@ impl ApiForge {
                                 query: String::new(),
                                 variables: "{}".into(),
                                 client: None,
-                                status: "Not connected".into(),
+                                status: crate::i18n::t("Not connected").into(),
                                 failed: false,
                                 log: Vec::new(),
                             });
@@ -2616,9 +2622,9 @@ impl ApiForge {
                                 ui.close();
                             }
                             let label = if self.tabs[i].pinned {
-                                "Unpin tab"
+                                crate::i18n::t("Unpin tab")
                             } else {
-                                "Pin tab"
+                                crate::i18n::t("Pin tab")
                             };
                             if ui.button(label).clicked() {
                                 if let Some(t) = self.tabs.get_mut(i) {
@@ -2714,7 +2720,7 @@ impl ApiForge {
             rx: Some(rx),
             stop,
             running: true,
-            status: "Connecting…".into(),
+            status: crate::i18n::t("Connecting…").into(),
             failed: false,
         });
     }
@@ -2756,7 +2762,10 @@ impl ApiForge {
                 tab_idx,
                 schema: None,
                 text: String::new(),
-                error: Some("Enter the GraphQL endpoint URL in the request URL bar first.".into()),
+                error: Some(
+                    crate::i18n::t("Enter the GraphQL endpoint URL in the request URL bar first.")
+                        .into(),
+                ),
                 view: 0,
             });
             return;
@@ -3056,7 +3065,8 @@ pub(crate) fn lang_label(l: SnippetLang) -> &'static str {
 }
 
 pub(crate) fn folder_options(store: &Store, col_id: &str) -> Vec<(Option<String>, String)> {
-    let mut out: Vec<(Option<String>, String)> = vec![(None, "Whole collection".into())];
+    let mut out: Vec<(Option<String>, String)> =
+        vec![(None, crate::i18n::t("Whole collection").into())];
     if let Some(col) = store.find_collection(col_id) {
         fn walk(nodes: &[Node], depth: usize, out: &mut Vec<(Option<String>, String)>) {
             for n in nodes {
