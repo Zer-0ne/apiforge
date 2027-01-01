@@ -226,7 +226,7 @@ impl ApiForge {
             return;
         }
 
-        let query = self.search.trim().to_lowercase();
+        let query = apiforge::search::norm(self.search.trim());
         let snap = self.tree_snapshot();
         let active_linked = self.tabs.get(self.active).and_then(|t| t.linked.clone());
         let collapsed = self.collapsed.clone();
@@ -248,8 +248,12 @@ impl ApiForge {
                             match it {
                                 NodeSnap::Folder { children, .. } => walk(col, children, out, q),
                                 NodeSnap::Request { method, name, .. } => {
-                                    let hay = format!("{} {} {}", method.as_str(), name, col.name)
-                                        .to_lowercase();
+                                    let hay = apiforge::search::norm(&format!(
+                                        "{} {} {}",
+                                        method.as_str(),
+                                        name,
+                                        col.name
+                                    ));
                                     if hay.contains(q) {
                                         out.push((
                                             col.id.clone(),
@@ -632,20 +636,19 @@ impl ApiForge {
             });
         }
         ui.add_space(2.0);
-        let query = self.search.trim().to_lowercase();
+        let query = apiforge::search::norm(self.search.trim());
         let items: Vec<HistoryItem> = self
             .store
             .history
             .iter()
             .filter(|h| {
                 query.is_empty()
-                    || format!(
+                    || apiforge::search::norm(&format!(
                         "{} {} {}",
                         h.spec.method.as_str(),
                         h.spec.display_name(),
                         h.spec.url
-                    )
-                    .to_lowercase()
+                    ))
                     .contains(&query)
             })
             .cloned()

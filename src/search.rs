@@ -48,8 +48,23 @@ pub struct SearchHit {
     pub score: i64,
 }
 
-fn norm(s: &str) -> String {
+/// Lowercase and drop Latin accents, so "parametres" finds "Paramètres".
+pub fn norm(s: &str) -> String {
     s.to_lowercase()
+        .chars()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|c| match c {
+            'à'..='å' => 'a',
+            'ç' => 'c',
+            'è'..='ë' => 'e',
+            'ì'..='ï' => 'i',
+            'ñ' => 'n',
+            'ò'..='ö' => 'o',
+            'ù'..='ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            _ => c,
+        })
+        .collect()
 }
 
 /// Case-insensitive substring score: exact match > prefix > word prefix > contains.
@@ -506,6 +521,7 @@ mod tests {
     #[test]
     fn scoring_prefers_exact_prefix_and_word_start() {
         assert_eq!(score_text("Charge", "charge"), 100);
+        assert_eq!(score_text("Paramètres", "parametres"), 100);
         assert_eq!(score_text("Create charge", "create"), 80);
         assert_eq!(score_text("create-charge", "charge"), 60);
         assert!(!score_text("hello", "x") >= 0);
