@@ -1,0 +1,7 @@
+[
+  { "code": "en", "name_key": "English" },
+  { "code": "fr", "name_key": "French" },
+  { "code": "de", "name_key": "German" },
+  { "code": "it", "name_key": "Italian" },
+  { "code": "es", "name_key": "Spanish" }
+]

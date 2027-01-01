@@ -1,61 +1,88 @@
-//! Interface translations (English, French, German, Italian, Spanish).
+//! Interface translations. The languages are listed in `locales/i18n-config.json`.
 //!
 //! The English source text is the lookup key; a missing entry falls back to it.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lang {
-    En,
-    Fr,
-    De,
-    It,
-    Es,
+/// Language list, English first: each entry is a code and the translation key of its name.
+const CONFIG: &str = include_str!("../locales/i18n-config.json");
+
+/// Translation files embedded in the executable, one line per language.
+const LOCALES: &[(&str, &str)] = &[
+    ("en", include_str!("../locales/en.json")),
+    ("fr", include_str!("../locales/fr.json")),
+    ("de", include_str!("../locales/de.json")),
+    ("it", include_str!("../locales/it.json")),
+    ("es", include_str!("../locales/es.json")),
+];
+
+#[derive(serde::Deserialize)]
+struct Language {
+    code: String,
+    name_key: String,
 }
 
+fn languages() -> &'static [Language] {
+    static LANGUAGES: OnceLock<Vec<Language>> = OnceLock::new();
+    LANGUAGES.get_or_init(|| {
+        serde_json::from_str::<Vec<Language>>(CONFIG)
+            .ok()
+            .filter(|list| !list.is_empty())
+            .unwrap_or_else(|| {
+                vec![Language {
+                    code: "en".to_string(),
+                    name_key: "English".to_string(),
+                }]
+            })
+    })
+}
+
+fn source(code: &str) -> Option<&'static str> {
+    LOCALES
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, json)| *json)
+}
+
+/// A language, identified by its position in the config (0 is English).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lang(usize);
+
 impl Lang {
-    pub const ALL: [Lang; 5] = [Lang::En, Lang::Fr, Lang::De, Lang::It, Lang::Es];
+    pub fn all() -> impl Iterator<Item = Lang> {
+        (0..languages().len()).map(Lang)
+    }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Lang::En => t("English"),
-            Lang::Fr => t("French"),
-            Lang::De => t("German"),
-            Lang::It => t("Italian"),
-            Lang::Es => t("Spanish"),
-        }
+        t(&languages()[self.0].name_key)
     }
 
     fn code(self) -> &'static str {
-        match self {
-            Lang::En => "en",
-            Lang::Fr => "fr",
-            Lang::De => "de",
-            Lang::It => "it",
-            Lang::Es => "es",
-        }
+        &languages()[self.0].code
     }
 
-    fn source(self) -> &'static str {
-        match self {
-            Lang::En => include_str!("../locales/en.json"),
-            Lang::Fr => include_str!("../locales/fr.json"),
-            Lang::De => include_str!("../locales/de.json"),
-            Lang::It => include_str!("../locales/it.json"),
-            Lang::Es => include_str!("../locales/es.json"),
-        }
+    /// Unknown or removed codes fall back to English.
+    fn from_code(code: &str) -> Lang {
+        Lang::all().find(|l| l.code() == code).unwrap_or(Lang(0))
     }
 }
 
-static CURRENT: AtomicU8 = AtomicU8::new(0);
+static CURRENT: AtomicUsize = AtomicUsize::new(0);
 
-fn tables() -> &'static [HashMap<String, String>; 5] {
-    static TABLES: OnceLock<[HashMap<String, String>; 5]> = OnceLock::new();
+fn tables() -> &'static [HashMap<String, String>] {
+    static TABLES: OnceLock<Vec<HashMap<String, String>>> = OnceLock::new();
     TABLES.get_or_init(|| {
-        Lang::ALL.map(|lang| serde_json::from_str(lang.source()).unwrap_or_default())
+        languages()
+            .iter()
+            .map(|lang| {
+                source(&lang.code)
+                    .and_then(|json| serde_json::from_str(json).ok())
+                    .unwrap_or_default()
+            })
+            .collect()
     })
 }
 
@@ -66,26 +93,22 @@ fn preference_path() -> PathBuf {
 /// Restore the language chosen in a previous session (English by default).
 pub fn init() {
     let saved = std::fs::read_to_string(preference_path()).unwrap_or_default();
-    if let Some(lang) = Lang::ALL.into_iter().find(|l| l.code() == saved.trim()) {
-        CURRENT.store(lang as u8, Ordering::Relaxed);
-    }
+    CURRENT.store(Lang::from_code(saved.trim()).0, Ordering::Relaxed);
 }
 
 pub fn current() -> Lang {
-    Lang::ALL[usize::from(CURRENT.load(Ordering::Relaxed))]
+    Lang(CURRENT.load(Ordering::Relaxed))
 }
 
 /// Switch language and remember the choice. A write failure only loses the preference.
 pub fn set(lang: Lang) {
-    CURRENT.store(lang as u8, Ordering::Relaxed);
+    CURRENT.store(lang.0, Ordering::Relaxed);
     let _ = std::fs::write(preference_path(), lang.code());
 }
 
 /// Translate an interface string into the current language.
 pub fn t(key: &'static str) -> &'static str {
-    tables()[current() as usize]
-        .get(key)
-        .map_or(key, String::as_str)
+    tables()[current().0].get(key).map_or(key, String::as_str)
 }
 
 /// Translate a template and fill each `{}` with the next argument.
@@ -104,9 +127,7 @@ pub fn tf(key: &'static str, args: &[&dyn std::fmt::Display]) -> String {
 
 /// Translate a string only known at run time; unknown text is returned as is.
 pub fn td(text: &str) -> &str {
-    tables()[current() as usize]
-        .get(text)
-        .map_or(text, String::as_str)
+    tables()[current().0].get(text).map_or(text, String::as_str)
 }
 
 /// Names of the sample data created on first launch. They are translated for
@@ -144,14 +165,42 @@ pub fn subtitle(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
+
+    fn parse(code: &str) -> HashMap<String, String> {
+        let json = source(code).unwrap_or_else(|| panic!("no embedded file for {code}"));
+        serde_json::from_str(json).expect("valid locale file")
+    }
 
     #[test]
-    fn every_locale_has_the_same_keys() {
-        let [en, fr, de, it, es] = tables();
-        assert!(!en.is_empty());
-        for table in [fr, de, it, es] {
-            assert_eq!(table.len(), en.len());
-            assert!(en.keys().all(|k| table.contains_key(k)));
+    fn config_matches_the_embedded_locales() {
+        let list: Vec<Language> = serde_json::from_str(CONFIG).expect("valid i18n-config.json");
+        assert_eq!(list.first().map(|l| l.code.as_str()), Some("en"));
+        assert_eq!(
+            list.len(),
+            LOCALES.len(),
+            "one include_str! line per language"
+        );
+
+        let english = parse("en");
+        assert!(!english.is_empty());
+        let mut codes = HashSet::new();
+        for lang in &list {
+            assert!(codes.insert(&lang.code), "duplicate code {}", lang.code);
+            let table = parse(&lang.code);
+            assert_eq!(table.len(), english.len(), "{}", lang.code);
+            assert!(
+                english.keys().all(|k| table.contains_key(k)),
+                "{}",
+                lang.code
+            );
+            assert!(english.contains_key(&lang.name_key), "{}", lang.name_key);
         }
+    }
+
+    #[test]
+    fn unknown_code_falls_back_to_english() {
+        assert_eq!(Lang::from_code("xx"), Lang(0));
+        assert_eq!(Lang::from_code(""), Lang(0));
     }
 }

@@ -719,7 +719,7 @@ impl ApiForge {
     .selected_text(crate::i18n::current().name())
     .width(num_w)
     .show_ui(ui, |ui| {
-        for lang in crate::i18n::Lang::ALL {
+        for lang in crate::i18n::Lang::all() {
             let selected = crate::i18n::current() == lang;
             if ui.selectable_label(selected, lang.name()).clicked() {
                 crate::i18n::set(lang);
